@@ -188,6 +188,45 @@ class PublicChatTest extends IsolatedAccountTestCase
     }
 
     /**
+     * Messages older than the 3-day display window must not show on the
+     * overview panel or in the history endpoint.
+     */
+    public function testMessagesOlderThanWindowAreHidden(): void
+    {
+        $old = $this->chatService()->sendPublicMessage($this->currentUserId, 'Ancient chatter from four days ago.');
+        $old->created_at = now()->subDays(4);
+        $old->save();
+
+        $fresh = $this->chatService()->sendPublicMessage($this->currentUserId, 'Fresh chatter inside the window.');
+        $this->assertGreaterThan(0, $fresh->id);
+
+        $overview = $this->get('/overview');
+        $overview->assertSee('Fresh chatter inside the window.');
+        $overview->assertDontSee('Ancient chatter from four days ago.');
+
+        $response = $this->get('/chat/public/history');
+        $items = $response->json('chatItems');
+        $this->assertCount(1, $items);
+        $this->assertEquals('Fresh chatter inside the window.', $items[0]['text']);
+    }
+
+    /**
+     * Each displayed message carries a timestamp (the overview panel renders
+     * a time element per entry).
+     */
+    public function testMessagesRenderWithTimestamps(): void
+    {
+        $this->chatService()->sendPublicMessage($this->currentUserId, 'Timestamped chatter.');
+
+        $this->get('/overview')->assertSee('publicChatTime', false);
+
+        $response = $this->get('/chat/public/history');
+        $items = $response->json('chatItems');
+        $this->assertNotEmpty($items);
+        $this->assertGreaterThan(0, $items[0]['date']);
+    }
+
+    /**
      * Public channel rows must never leak into the DM conversation list.
      */
     public function testPublicMessagesDoNotLeakIntoConversations(): void

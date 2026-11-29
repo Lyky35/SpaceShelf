@@ -353,7 +353,7 @@ class ChatController extends OGameController
     public function publicHistory(Request $request, ChatService $chatService): JsonResponse
     {
         $userId = (int) auth()->id();
-        $messages = $chatService->getPublicMessages(40);
+        $messages = $chatService->getPublicMessages(200);
 
         $chatItems = [];
         foreach ($messages as $message) {

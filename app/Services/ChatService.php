@@ -126,12 +126,19 @@ class ChatService
     /**
      * Get recent messages from the public (universe-wide) chat channel.
      *
+     * Only messages from the given age window (default 3 days) are shown;
+     * pass a null window for the full history.
+     *
      * @return Collection<int, ChatMessage>
      */
-    public function getPublicMessages(int $limit = 40, int|null $beforeId = null): Collection
+    public function getPublicMessages(int $limit = 40, int|null $beforeId = null, int|null $daysWindow = 3): Collection
     {
         $query = ChatMessage::where('channel', 'public')
             ->with('sender');
+
+        if ($daysWindow !== null) {
+            $query->where('created_at', '>=', Date::now()->subDays($daysWindow));
+        }
 
         if ($beforeId) {
             $query->where('id', '<', $beforeId);

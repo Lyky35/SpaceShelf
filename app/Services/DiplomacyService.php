@@ -204,7 +204,6 @@ class DiplomacyService
             $target !== null ? $target->username : 'someone'
         );
 
-
         return $row;
     }
 

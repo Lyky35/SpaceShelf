@@ -139,7 +139,7 @@ class OverviewController extends OGameController
             'planet_move_target' => $planetMoveTarget,
             'planet_move_blockers' => $planetMoveBlockers,
             'planet_move_cooldown' => $planetMoveCooldown,
-            'publicChatMessages' => $chatService->getPublicMessages(25),
+            'publicChatMessages' => $chatService->getPublicMessages(200),
         ]);
     }
 }

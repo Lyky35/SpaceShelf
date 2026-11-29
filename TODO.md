@@ -446,10 +446,16 @@ conversation lists or unread counts). Announcements post under the
 (reuses the `chatsend` throttle, 200-char cap, 3s per-player min interval
 via `ChatService::canSendPublicMessage`); history `GET /chat/public/history`;
 overview widget polls every 20s with inline vanilla JS (no npm build).
+The panel spans the full middle-column width (sibling of the production
+boxes, same width class world as the events list), is a fixed-height
+scrollable window (250px) showing messages up to 3 days old, each with a
+timestamp (HH:MM for today, dd.MM HH:MM for older; JS mirrors it).
+
 No broadcast event for public rows (empty channels = safe no-op; upstream
 `ChatMessageSent::broadcastWith` would crash on null sender).
-10 tests in `tests/Feature/PublicChatTest.php`; full suite 1455 passed +
-42 notices. Not yet done: bot participation in chat (bots read-only),
+12 tests in `tests/Feature/PublicChatTest.php`; full suite 1457 passed +
+42 notices.
+ Not yet done: bot participation in chat (bots read-only),
 BBCode, per-channel tabs, DM/alliance links from the panel.
 
 ## Test / CI quirks
