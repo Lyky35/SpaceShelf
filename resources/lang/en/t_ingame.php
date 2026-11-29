@@ -536,6 +536,24 @@ return [
         'alliance_page'   => 'Alliance Page',
         'apply'           => 'Apply',
         'contact_support' => 'Contact support',
+
+        // Diplomacy overlay (fork-original, best-effort design — vanilla
+        // OGame has no neutral/war states between players).
+        'diplomacy_title'              => 'Diplomacy',
+        'diplomacy_target'             => 'Diplomatic status towards :player',
+        'diplomacy_neutral'            => 'Neutral',
+        'diplomacy_at_war'             => 'At war until :until',
+        'diplomacy_part_of_alliance'   => 'Part of Alliance',
+        'diplomacy_alliance_hint'      => 'Players of the same alliance cannot hold a diplomatic state.',
+        'diplomacy_war_hint'           => 'A declared war cannot be revoked early. It expires automatically after :days days.',
+        'diplomacy_declare_war'        => 'Declare war',
+        'diplomacy_declared'           => 'War declared on :player.',
+        'diplomacy_no_target'          => 'No player found at these coordinates.',
+        'diplomacy_self'               => 'You cannot declare war on yourself.',
+        'diplomacy_admin'              => 'This planet belongs to an administrator and has no diplomatic state.',
+        'diplomacy_allied'             => 'Players of the same alliance cannot be at war.',
+        'diplomacy_locked'             => 'This war is already declared and cannot be changed.',
+        'diplomacy_failed'             => 'Failed to update the diplomatic state.',
     ],
 
     // -------------------------------------------------------------------------

@@ -9,6 +9,7 @@ use Illuminate\View\View;
 use Log;
 use OGame\Facades\AppUtil;
 use OGame\Factories\PlanetServiceFactory;
+use OGame\GameMessages\WarDeclared;
 use OGame\Models\Alliance;
 use OGame\Models\Enums\PlanetType;
 use OGame\Models\FleetMission;
@@ -18,6 +19,8 @@ use OGame\Models\Planet\Coordinate;
 use OGame\Services\BuddyService;
 use OGame\Services\CharacterClassService;
 use OGame\Services\DebrisFieldService;
+use OGame\Services\DiplomacyService;
+use OGame\Services\MessageService;
 use OGame\Services\PhalanxService;
 use OGame\Services\PlanetMoveService;
 use OGame\Services\PlanetService;
@@ -449,11 +452,34 @@ class GalaxyController extends OGameController
             }
         }
 
+        // Fork-original diplomacy window (best-effort, NOT documented
+        // upstream): available for every foreign, non-admin planet owner.
+        // Alliance mates still get the icon — the window itself shows the
+        // blue "Part of Alliance" state instead of controls.
+        $canDiplomacy = false;
+        $diplomacyLink = route('galaxy.index');
+        $planetOwner = $planet->getPlayer();
+
+        if (
+            $planetOwner !== null
+            && $planetOwner->getId() !== $this->playerService->getId()
+            && !$planetOwner->getUser()->hasRole('admin')
+        ) {
+            $canDiplomacy = true;
+            $diplomacyLink = route('galaxy.diplomacy.overlay', [
+                'galaxy' => $galaxy,
+                'system' => $system,
+                'position' => $position,
+                'type' => $planet->getPlanetType()->value,
+            ]);
+        }
+
         return [
             'canBeIgnored' => false,
             'canBuddyRequests' => $canBuddyRequest,
             'canEspionage' => $canEspionage,
             'canMissileAttack' => $canMissileAttack,
+            'canDiplomacy' => $canDiplomacy,
             'canPhalanx' => $can_phalanx || !empty($phalanx_inactive_reason),
             'phalanxActive' => $can_phalanx,
             'phalanxInactive' => !empty($phalanx_inactive_reason),
@@ -462,6 +488,7 @@ class GalaxyController extends OGameController
             'canWrite' => false,
             'discoveryUnlocked' => __('t_galaxy.discovery.locked'),
             'missileAttackLink' => $missileAttackLink,
+            'diplomacyLink' => $diplomacyLink,
         ];
     }
 
@@ -965,6 +992,137 @@ class GalaxyController extends OGameController
         $data['arrival_time'] = date('d.m.y H:i:s', $arrivalTime);
 
         return view('ingame.galaxy.missileattack', $data);
+    }
+
+    /**
+     * Render the fork-original diplomacy overlay for a foreign planet's
+     * owner account (best-effort design, NOT documented upstream).
+     */
+    public function diplomacyOverlay(Request $request, PlayerService $player, PlanetServiceFactory $planetServiceFactory): View
+    {
+        $this->playerService = $player;
+        $this->planetServiceFactory = $planetServiceFactory;
+
+        $galaxy = (int)$request->input('galaxy');
+        $system = (int)$request->input('system');
+        $position = (int)$request->input('position');
+        $type = (int)$request->input('type', PlanetType::Planet->value);
+
+        $data = [
+            'galaxy' => $galaxy,
+            'system' => $system,
+            'position' => $position,
+            'type' => $type,
+            'target_coords' => "$galaxy:$system:$position",
+            'target_player_name' => '',
+            'status' => DiplomacyService::STATUS_NEUTRAL,
+            'war_end' => null,
+            'error' => null,
+        ];
+
+        $targetPlanet = $planetServiceFactory->makeForCoordinate(
+            new Coordinate($galaxy, $system, $position),
+            true,
+            PlanetType::from($type)
+        );
+        $targetPlayer = $targetPlanet?->getPlayer();
+
+        if ($targetPlayer === null) {
+            $data['error'] = __('t_ingame.galaxy.diplomacy_no_target');
+
+            return view('ingame.galaxy.diplomacy', $data);
+        }
+
+        if ($targetPlayer->getId() === $player->getId()) {
+            $data['error'] = __('t_ingame.galaxy.diplomacy_self');
+
+            return view('ingame.galaxy.diplomacy', $data);
+        }
+
+        if ($targetPlayer->getUser()->hasRole('admin')) {
+            $data['error'] = __('t_ingame.galaxy.diplomacy_admin');
+
+            return view('ingame.galaxy.diplomacy', $data);
+        }
+
+        $diplomacyService = resolve(DiplomacyService::class);
+        $data['status'] = $diplomacyService->statusFor($player->getId(), $targetPlayer->getId());
+        $data['target_player_name'] = $targetPlayer->getUsername();
+
+        if ($data['status'] === DiplomacyService::STATUS_WAR) {
+            $data['war_end'] = $diplomacyService->warExpiresAt($player->getId(), $targetPlayer->getId())?->format('d.m.Y H:i:s');
+        }
+
+        return view('ingame.galaxy.diplomacy', $data);
+    }
+
+    /**
+     * Declare war on a foreign planet's owner account via the diplomacy
+     * window. Wars are locked for their full duration — there is no
+     * peace action (user decision 2026-11-29).
+     */
+    public function diplomacySet(Request $request, PlayerService $player, PlanetServiceFactory $planetServiceFactory): JsonResponse
+    {
+        $this->playerService = $player;
+        $this->planetServiceFactory = $planetServiceFactory;
+
+        $galaxy = (int)$request->input('galaxy');
+        $system = (int)$request->input('system');
+        $position = (int)$request->input('position');
+        $type = (int)$request->input('type', PlanetType::Planet->value);
+
+        $targetPlanet = $planetServiceFactory->makeForCoordinate(
+            new Coordinate($galaxy, $system, $position),
+            true,
+            PlanetType::from($type)
+        );
+        $targetPlayer = $targetPlanet?->getPlayer();
+
+        if ($targetPlayer === null) {
+            return response()->json(['success' => false, 'error' => __('t_ingame.galaxy.diplomacy_no_target')], 404);
+        }
+
+        if ($targetPlayer->getId() === $player->getId()) {
+            return response()->json(['success' => false, 'error' => __('t_ingame.galaxy.diplomacy_self')], 400);
+        }
+
+        if ($targetPlayer->getUser()->hasRole('admin')) {
+            return response()->json(['success' => false, 'error' => __('t_ingame.galaxy.diplomacy_admin')], 403);
+        }
+
+        $diplomacyService = resolve(DiplomacyService::class);
+        $status = $diplomacyService->statusFor($player->getId(), $targetPlayer->getId());
+
+        if ($status === DiplomacyService::STATUS_PART_OF_ALLIANCE) {
+            return response()->json(['success' => false, 'error' => __('t_ingame.galaxy.diplomacy_allied')], 403);
+        }
+
+        if ($status === DiplomacyService::STATUS_WAR) {
+            return response()->json(['success' => false, 'error' => __('t_ingame.galaxy.diplomacy_locked')], 400);
+        }
+
+        try {
+            $state = $diplomacyService->declareWar($player->getId(), $targetPlayer->getId());
+        } catch (Exception) {
+            return response()->json(['success' => false, 'error' => __('t_ingame.galaxy.diplomacy_failed')], 400);
+        }
+
+        $warEnd = $state->war_expires_at?->format('d.m.Y H:i:s') ?? '';
+        $params = [
+            'declarer_name' => $player->getUsername(),
+            'target_name' => $targetPlayer->getUsername(),
+            'war_end' => $warEnd,
+        ];
+
+        $messageService = resolve(MessageService::class, ['player' => $player]);
+        $messageService->sendSystemMessageToPlayer($player, WarDeclared::class, $params);
+        $messageService->sendSystemMessageToPlayer($targetPlayer, WarDeclared::class, $params);
+
+        return response()->json([
+            'success' => true,
+            'message' => __('t_ingame.galaxy.diplomacy_declared', ['player' => $targetPlayer->getUsername()]),
+            'war_end' => $warEnd,
+        ]);
     }
 
     /**

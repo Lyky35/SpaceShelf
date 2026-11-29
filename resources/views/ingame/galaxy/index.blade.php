@@ -115,6 +115,7 @@
                     'LOCA_GALAXY_RANKING'                            => __('t_ingame.galaxy.ranking'),
                     'LOCA_MESSAGES_ESPIONAGEREPORT'                  => __('t_ingame.galaxy.espionage_report'),
                     'LOCA_FLEET_MISSILEATTACK'                       => __('t_ingame.galaxy.missile_attack'),
+                    'LOCA_GALAXY_DIPLOMACY'                          => __('t_ingame.galaxy.diplomacy_title'),
                     'LOCA_GALAXY_RANK'                               => __('t_ingame.galaxy.rank'),
                     'LOCA_NETWORK_USERS'                             => __('t_ingame.galaxy.alliance_member'),
                     'LOCA_ALLIANCE_CLASS'                            => __('t_ingame.galaxy.alliance_class'),

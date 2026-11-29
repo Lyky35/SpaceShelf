@@ -35697,6 +35697,21 @@ function getActions(galaxyContentObject, systemData) {
     buddyLink = `<div class="emptyAction"></div>`;
   }
 
+  let diplomacyLink = "";
+
+  if (galaxyContentObject.actions.canDiplomacy) {
+    diplomacyLink = `<a class="tooltip js_hideTipOnMobile overlay diplomacy"
+               title="${loca.LOCA_GALAXY_DIPLOMACY}"
+               href="${galaxyContentObject.actions.diplomacyLink}"
+               data-overlay-modal='true'
+               data-overlay-title="${loca.LOCA_GALAXY_DIPLOMACY}"
+            >
+                <span class="icon icon_diplomacy"></span>
+            </a>`;
+  } else {
+    diplomacyLink = `<div class="emptyAction"></div>`;
+  }
+
   let missileLink = "";
 
   if (galaxyContentObject.actions.canMissileAttack && !player.isAdmin && galaxy && system && position && systemData.availableMissiles > 0) {
@@ -35743,6 +35758,7 @@ function getActions(galaxyContentObject, systemData) {
         ${espionageLink}
         ${messageLink}
         ${buddyLink}
+        ${diplomacyLink}
         ${missileLink}
         `;
 }

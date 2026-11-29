@@ -149,6 +149,8 @@ Route::middleware(['auth', 'banned', 'globalgame', 'locale', 'firstlogin'])->gro
     Route::post('/ajax/galaxy', [GalaxyController::class, 'ajax'])->name('galaxy.ajax');
     Route::get('/overlay/galaxy/missile-attack', [GalaxyController::class, 'missileAttackOverlay'])->name('galaxy.missile-attack.overlay');
     Route::post('/ajax/galaxy/missile-attack', [GalaxyController::class, 'missileAttack'])->name('galaxy.missile-attack');
+    Route::get('/overlay/galaxy/diplomacy', [GalaxyController::class, 'diplomacyOverlay'])->name('galaxy.diplomacy.overlay');
+    Route::post('/ajax/galaxy/diplomacy', [GalaxyController::class, 'diplomacySet'])->name('galaxy.diplomacy.set');
 
     // Phalanx
     Route::post('/ajax/phalanx/scan', [PhalanxController::class, 'scan'])->name('phalanx.scan');

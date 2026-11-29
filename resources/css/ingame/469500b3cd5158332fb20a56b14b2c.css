@@ -1560,6 +1560,10 @@ textarea:focus {
 .icon.icon_lock { background-position: 0 -272px; }
 .icon.icon_mail { background-position: 0 -176px; }
 .icon.icon_missile { background-position: 0 -144px; }
+/* Fork-original diplomacy action icon; borrows the "against" glyph slot
+   (16x16 light-blue sprite) as a placeholder until a dedicated sprite
+   slot exists. */
+.icon.icon_diplomacy { background-position: 0 -80px; }
 .support_icon.icon_mail, .support_icon:hover {  background: url("/img/icons/a236f9e8171b3640b23aa8c404e73c.gif") !important;
     background-repeat: no-repeat;
     display: inline-block;
