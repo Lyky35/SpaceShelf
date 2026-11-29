@@ -333,21 +333,28 @@ of the overview tab, since alliance-less invitees have no overview tab.
 `AllianceInviteReceived`/`AllianceInviteResponded` registered in
 `GameMessageFactory` + `t_messages`. 10 tests in `AllianceInviteTest`.
 
-#### D-7. Bot alliance founding, names, rank ladder
-Needs: bots sharing a war enemy found an alliance with themed identity.
-Impl:
-- [ ] command `spaceshelf:bot:diplomacy` (every 6 h, `routes/console.php`),
-      single pass per cycle: group unallied bots by shared war enemy via
-      `diplomacy_states`; group size ≥ 2 + combined score ≥
-      `bots.alliance.min_found_score` → found.
-- [ ] name generator: space wordlists in `config/bots.php`
-      (e.g. prefix + Nebula/Prime/…); unique tag; ranks ×3 named from the
-      same family (top rank: `manage_ally`+`edit_applications`+`invite_users`).
-- [ ] member rank assignment by `(highscores.general, .military)` thirds.
-- [ ] guard: founder bot retiring → `passOnAlliance` to top member (or
-      disband if alone) inside `BotRetirementService`.
-Tests: founding pass creates alliance+ranks deterministically (seeded);
-no double-found while members still allied.
+#### D-7. Bot alliance founding, names, rank ladder — DONE (2026-11-29)
+Shipped: command `spaceshelf:bot:diplomacy` (`BotDiplomacy`, every 6 h
+in `routes/console.php`) running `BotAllianceService::runFoundingPass()`:
+one pass per cycle groups enabled, active, alliance-less bots by shared
+war enemy from `diplomacy_states` (active wars only); group ≥
+`bots.alliance.min_group_size` (2) + combined general score ≥
+`bots.alliance.min_found_score` → found. Bots already allied (checked
+fresh per group, incl. earlier groups in the same pass) are skipped, so
+no double-founding. `AllianceNameGenerator` draws "Prefix Suffix" names
++ 6-letter tags (numeric fallback, unique) from new
+`bots.alliance.name_prefixes/.name_suffixes/.rank_titles` config, using
+mt_rand so seeded runs are deterministic. Three same-family ranks are
+created (top: see/edit applications, see members, **invite_users**,
+manage_ally + right_hand — right_hand deliberately included so the
+retirement hand-off stays compatible with `passOnAlliance`); remaining
+members are sorted by general+military score and cut into thirds across
+the ladder. Founder-bot retirement: `BotRetirementService::retire()`
+now calls `handOffFounderAlliances()` BEFORE deleting the account
+(alliances cascade off founder_user_id) — hands over to the best
+remaining member (rank stripped, mirroring `passOnAlliance`, minus its
+right-hand gate since this is housekeeping) or disbands when alone.
+8 tests in `BotAllianceFoundingTest`.
 
 #### D-8. Join gates + application auto-review (bot alliances only)
 Needs: player applies to bot alliance only if not at war with any member,

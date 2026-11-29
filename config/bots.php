@@ -340,6 +340,51 @@ return [
         ],
     ],
 
+    /*
+    |--------------------------------------------------------------------------
+    | Bot alliances (fork-original, best-effort — NOT a documented vanilla
+    | mechanic)
+    |--------------------------------------------------------------------------
+    |
+    | The bot diplomacy pass groups alliance-less bots that share a war
+    | enemy and founds a themed alliance around them. See
+    | docs/DIPLOMACY-PLAN.md step D-7.
+    |
+    */
+
+    'alliance' => [
+        // Master switch for the founding pass (spaceshelf:bot:diplomacy).
+        'enabled' => env('BOTS_ALLIANCE_ENABLED', true),
+
+        // Minimum number of alliance-less bots at war with the same enemy
+        // required before a founding is attempted.
+        'min_group_size' => 2,
+
+        // Combined general score the group must reach before an alliance
+        // gets founded — stops two freshly spawned midgets from teaming up.
+        'min_found_score' => 5000,
+
+        // Word lists for the alliance name generator; names are built as
+        // "Prefix Suffix" (e.g. "Void Nebula"). Keep the words short:
+        // alliance names cap at 30 characters, and the rank family reuses
+        // the suffix.
+        'name_prefixes' => [
+            'Astral', 'Astro', 'Comet', 'Crimson', 'Dark', 'Eclipse', 'Iron',
+            'Lunar', 'Nova', 'Orbital', 'Pulsar', 'Quantum', 'Solar', 'Star',
+            'Stellar', 'Void',
+        ],
+        'name_suffixes' => [
+            'Accord', 'Armada', 'Ascend', 'Astra', 'Coalition', 'Command',
+            'Dominion', 'Fleet', 'Legion', 'Nebula', 'Pact', 'Prime',
+            'Syndicate', 'Trine', 'Vanguard',
+        ],
+
+        // Rank ladder titles, strongest first; each rank is named from the
+        // alliance's suffix ("Nebula Command" / "Nebula Officers" /
+        // "Nebula Recruits").
+        'rank_titles' => ['Command', 'Officers', 'Recruits'],
+    ],
+
     'economy' => [
         // Target share of total resource production per resource. The brain
         // mines whichever resource lags behind this ratio the most.

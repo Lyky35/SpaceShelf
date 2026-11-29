@@ -1,5 +1,6 @@
 <?php
 
+use OGame\Console\Commands\Bots\BotDiplomacy;
 use OGame\Console\Commands\Bots\BotPopulation;
 use OGame\Console\Commands\Bots\TickBots;
 use OGame\Console\Commands\Scheduler\CleanupDestroyedPlanets;
@@ -65,3 +66,7 @@ Schedule::command(TickBots::class)->everyMinute()->withoutOverlapping(5);
 // time while the roll itself is staggered per bot. Runs after the 03:00
 // destroyed-planet purge.
 Schedule::command(BotPopulation::class)->dailyAt('04:00')->withoutOverlapping();
+
+// Bot diplomacy: groups alliance-less bots that share a war enemy and
+// founds themed alliances around them (fork-original, see DIPLOMACY-PLAN D-7).
+Schedule::command(BotDiplomacy::class)->everySixHours()->withoutOverlapping();
