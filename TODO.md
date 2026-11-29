@@ -184,29 +184,196 @@ Remaining:
 - [ ] P3 (optional): newbie `data-ipi-hint` highlights — depends on the
       #978 registration decision.
 
-### 6. Bot diplomacy / alliances — researched, PARKED (2026-11-17)
+### 6. Diplomacy + bot alliances — UNPARKED, design approved (2026-11-29)
 
-Feasibility survey for letting bots ally with players and each other, done
-in conversation; parked on the user's request, no code or spec written.
-Key finding: **the fork already ships a full alliance system**, so the
-human-accurate approach is simply "use it" (bots are normal player
-accounts) rather than scripting pseudo-diplomacy.
+Full design: **`docs/DIPLOMACY-PLAN.md`** (state model, hooks, phasing).
+Everything is fork-original best-effort — vanilla OGame has no
+player-vs-player neutral/war states, timed declarations, or bot alliances.
+(Invites + ally-attack blocking do mirror vanilla alliance behaviour.)
 
-- `app/Services/AllianceService.php`: complete programmatic API —
-  `createAlliance`, `applyToAlliance`, `getPendingApplications`,
-  `acceptApplication`/`rejectApplication`, `kickMember`, `leaveAlliance`,
-  ranks/permissions/texts; plus alliance depot + chat services.
-- Tier plan agreed in outline (each tier shippable as its own PR):
-  1. emergent diplomacy, no alliances: grudge/revenge loop and gift-giver
-     protection derived from `FleetMission` history; garrison support.
-  2. `AlliancePolicy` in the brain: personality-driven apply/create/accept
-     (collectors stay lone wolves), own-alliance raid ban, ride along on
-     ally attack history, betrayal-driven departures.
-  3. coordination: synced-ETA attacks with ally fleets, tribute, rare
-     canned alliance-chat lines.
-- Gap to note for any future PR: `AttackMission` does **not** block attacks
-  on own-alliance members — humans can currently raid allies; bots would
-  have to self-enforce until the engine enforces it.
+Decisions locked by user (2026-11-29):
+- war/neutral tracked **per account pair**, not per planet;
+- declared war is **locked for the full 7 days** (no early-peace toggle);
+- victims who are in an alliance are **skipped** by the auto-declaration;
+- join gates (war check / ≤16 members / ≤leader score) apply to
+  **bot-founded alliances only** — player alliances keep free apply/accept.
+
+Steps below ship in order; each is its own PR. All schema changes are new
+migrations. Probabilities/limits live in `config/bots.php` under a new
+`war.diplomacy` + `alliance` block.
+
+#### D-1. Diplomatic state core (backend only)
+Needs: account-pair state so attacks, bot targeting and the UI share one
+source of truth. Nothing exists today (`WarPolicy` derives hostility from
+fleet rows only).
+Impl:
+- [ ] migration `..._create_diplomacy_states_table.php`: `user_a_id <
+      user_b_id` canonical pair, `state` (0 neutral / 1 war),
+      `declared_by_user_id`, `war_expires_at`, UNIQUE(a,b), indexes on both
+      user ids + expires.
+- [ ] `app/Services/DiplomacyService.php`: `pairOf/statusFor` (returns
+      `part_of_alliance` short-circuit via `AllianceService::
+      arePlayersInSameAlliance`), `declareWar(a,b,declarerId)` (7 days,
+      rejects same-alliance pairs), `setNeutral`, `atWar` (request-level
+      cache), `warPartners(userId)`.
+- [ ] scheduler command `spaceshelf:scheduler:expire-diplomacy-wars`
+      every 5 min (next to highscore jobs in `routes/console.php`):
+      expired war rows → neutral.
+Tests: service pair-canonicalization, same-alliance rejection, expiry job.
+
+#### D-2. Automatic declarations after combat
+Needs: "keep attacking a bot and it declares war" — 80 % when the attacker
+wins, 50 % when it fails; victim declares; skip if victim in an alliance,
+missile/expedition missions, vacation targets.
+Impl:
+- [ ] hook at end of `AttackMission::processArrival()` (post
+      `createBattleReport()`, both PlayerServices in scope; win =
+      `defenderUnitsResult->getAmount() === 0`): call
+      `DiplomacyService::declareWar(defender, attacker)`.
+- [ ] new `app/GameMessages/WarDeclared.php` (+ en strings) sent to both
+      parties; wire message key.
+- [ ] config: `war.diplomacy.declare_chance_win=0.8`,
+      `declare_chance_loss=0.5`, `war_days=7`.
+Tests: extend battle feature tests — outcome → probability roll (seeded),
+allied victim skipped, message rows created.
+
+#### D-3. War-aware bot targeting (`WarPolicy`)
+Needs: "bots prefer to attack and spy those at war with them".
+Impl:
+- [ ] `scanTargets()` (L684): partition candidates by `DiplomacyService`
+      state — war partners sorted first for both spy + raid passes.
+- [ ] retarget cooldown: for war partners use
+      `war.diplomacy.war_retarget_hours` (4 h) instead of the 12 h
+      `recentlyAttacked` window.
+- [ ] never target same-alliance players (belt to D-5's suspenders).
+Tests: `BotWarAITest`-style — bot at war prefers war target over nearer
+neutral; cooldown override.
+
+#### D-4. Galaxy diplomacy icon + window (first UI step)
+Needs: user spec — action-column icon → window to pick neutral/war; allied
+pairs see blue "Part of Alliance" instead of controls; war locked 7 days.
+Impl:
+- [ ] legacy bundle `getActions()` (~L35612 in
+      `resources/js/ingame/e7c74974620fa35b197315ebdbb8c2.js`): new
+      `icon_diplomacy` link (placeholder sprite slot), update
+      `getEmptySlotActions()` count + own-planet branch; CSS in
+      `resources/css/ingame/469500b3cd5158332fb20a56b14b2c.css` action-icon
+      block. `npm run build` on host.
+- [ ] `GET /galaxy/diplomacy-overlay/{coords}` route + blade
+      `galaxy/diplomacy.blade.php` (pattern: missile-attack overlay /
+      `openOverlay()`). Shows: Neutral | **At war until X (locked)** |
+      blue **Part of Alliance**. Neutral → "Declare war" button;
+      at war → no buttons (locked decision 2026-11-29).
+- [ ] `POST /galaxy/diplomacy` handler in `GalaxyController` →
+      `declareWar` with same JSON contract; CSRF via `_token`.
+- [ ] i18n: `t_ingame.php` galaxy section (L416+) + `loca` map in
+      `galaxy/index.blade.php`.
+Tests: overlay render for neutral/war/allied/self/none-target cases; POST
+declares war; POST while allied rejected; locked state renders no buttons.
+
+#### D-5. Ally-attack blocking + related bug fixes (vanilla-consistent)
+Needs: "you cannot attack your allies" — currently NOT enforced
+server-side anywhere.
+Impl:
+- [ ] `AttackMission::isMissionPossible()` + `MissileMission` — reject
+      same-alliance target (new `t_ingame.fleet.err_*` key).
+- [ ] `GalaxyController::getAvailableMissions()`: hide attack link for
+      alliance members; also fix moon-destroy link `mission=>10` → 9
+      (factory maps 9=MoonDestruction).
+- [ ] `FleetController::dispatchCheckTarget()` L446: hardcoded
+      `targetIsBuddyOrAllyMember => true` → real check.
+- [ ] ACS-defend galaxy link: include alliance members (currently
+      buddies-only, L339–348) — matches `AcsDefendMission` gate.
+- [ ] missing `resources/lang/en/t_acs.php` (`FleetUnionService` refs
+      `t_acs.*` raw keys today).
+Tests: dispatch rejected vs ally; existing suites must not assume ally
+attacks succeed.
+
+#### D-6. Alliance invitation system (player + bot usable)
+Needs: bots "send offers to join"; vanilla officer invites; currently
+apply-only, no invite anything.
+Impl:
+- [ ] migration `..._create_alliance_invitations_table.php`: alliance_id,
+      user_id, invited_by_user_id, status (0 pending/1 accepted/2
+      declined), timestamps.
+- [ ] `AllianceRank::PERMISSION_INVITE_USERS='invite_users'` + bitmask
+      **1024** (unused bit) in `convertBitmaskToPermissions`; add to
+      ranks tab UI list.
+- [ ] `AllianceService::inviteToAlliance` (perm gate, alliance-less +
+      cooldown checks, dedupe pending) / `respondToInvitation(accept)`
+      reusing accept-membership code path; `AllianceInviteReceived` +
+      `AllianceInviteResponded` game messages.
+- [ ] UI: pending-invite banner in alliance overview tab for invited
+      players (Accept/Decline) + invite input in members tab
+      (perm-gated); route `POST /alliance/invite`.
+Tests: invite → accept joins with newcomer rank; perm denial; decline.
+
+#### D-7. Bot alliance founding, names, rank ladder
+Needs: bots sharing a war enemy found an alliance with themed identity.
+Impl:
+- [ ] command `spaceshelf:bot:diplomacy` (every 6 h, `routes/console.php`),
+      single pass per cycle: group unallied bots by shared war enemy via
+      `diplomacy_states`; group size ≥ 2 + combined score ≥
+      `bots.alliance.min_found_score` → found.
+- [ ] name generator: space wordlists in `config/bots.php`
+      (e.g. prefix + Nebula/Prime/…); unique tag; ranks ×3 named from the
+      same family (top rank: `manage_ally`+`edit_applications`+`invite_users`).
+- [ ] member rank assignment by `(highscores.general, .military)` thirds.
+- [ ] guard: founder bot retiring → `passOnAlliance` to top member (or
+      disband if alone) inside `BotRetirementService`.
+Tests: founding pass creates alliance+ranks deterministically (seeded);
+no double-found while members still allied.
+
+#### D-8. Join gates + application auto-review (bot alliances only)
+Needs: player applies to bot alliance only if not at war with any member,
+points ≤ founder, members < 16; bots invite ≤ 12 same-enemy targets.
+Impl:
+- [ ] `applyToAlliance`: when founder has role `bot` → enforce the 3
+      gates with distinct i18n reasons (add `is_bot_alliance` context to
+      the apply form so the player sees the reason up front).
+- [ ] `inviteToAlliance` from the bot:diplomacy pass — war-partner
+      overlap targets, cap 12 pending invites, 16-member ceiling
+      (`bots.alliance.max_invites/max_members`).
+- [ ] bot founders/officers review pending applications each heartbeat:
+      run the 3 gates → `acceptApplication`/`rejectApplication`
+      (`AllianceApplicationAccepted/Rejected` messages already exist).
+- [ ] bot invitees auto-accept next heartbeat if still at war with the
+      group's enemy.
+Tests: each gate blocks/permits; auto-review accepts qualifying player
+application end-to-end via laravel_test.
+
+#### D-9. Bot alliance leaving rule
+Needs: "not founder and not top-6 by score → 10 % chance to leave every
+7 days".
+Impl:
+- [ ] `bots` table migration column `last_alliance_leave_roll_at`
+      (nullable); heartbeat: if bot in bot-alliance, not founder, outside
+      top-6 by `highscores.general` within the alliance, and now ≥ 7 d
+      since last roll → roll 10 % → `leaveAlliance()` (normal 3-day
+      cooldown applies).
+Tests: seeded roll fires/skips; top-6 exempt; founder exempt.
+
+#### D-10. Ally cooperation: defence + joint ACS attacks
+Needs: bots garrison allies under attack and run ACS raids with invite
+requests bounded by arrival windows. (ACS itself already exists:
+`FleetUnionService` + invites + `getMaxDelayTime`.)
+Impl:
+- [ ] extend `WarPolicy::saveFleet()`'s incoming-mission scan: hostile
+      fleet inbound to an **alliance-mate's** coord → dispatch mission 5
+      (ACS Defend/hold) when ETA fits the battle window.
+- [ ] raid leaders (rank with `manage_ally`): after dispatching an
+      attack, `FleetUnionService::createUnion()`, then `FleetUnionInvite`
+      alliance members that pass the FleetController-style 100 %-speed
+      arrival check; bot members with fitting ETA call `joinUnion()` on
+      their next heartbeat.
+- [ ] personality gate: only generals (aggression ≥ threshold) lead ACS;
+      others only join.
+Tests: union row + invites created; too-slow ally not invited/joined;
+defence fleet arrives before the incoming attacker.
+
+Sequencing note: D-1→D-3 are backend and invisible until D-4; ship D-1..D-4
+as the "war" milestone (verify live in dev universe), D-5 any time, D-6..D-9
+as the "bot alliances" milestone, D-10 last (needs tuning patience).
 
 ## Test / CI quirks
 
