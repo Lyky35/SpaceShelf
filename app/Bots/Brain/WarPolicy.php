@@ -7,15 +7,21 @@ use Illuminate\Support\Facades\Date;
 use Illuminate\Support\Facades\DB;
 use OGame\Bots\BotRegistry;
 use OGame\Bots\Personality;
+use OGame\Factories\GameMissionFactory;
 use OGame\Factories\PlanetServiceFactory;
 use OGame\Factories\PlayerServiceFactory;
+use OGame\GameMessages\FleetUnionInvite as FleetUnionInviteMessage;
 use OGame\GameMissions\BattleEngine\Models\AttackerFleet;
 use OGame\GameMissions\BattleEngine\Models\DefenderFleet;
 use OGame\GameMissions\BattleEngine\PhpBattleEngine;
 use OGame\GameObjects\Models\Units\UnitCollection;
+use OGame\Models\AllianceMember;
+use OGame\Models\AllianceRank;
 use OGame\Models\Enums\PlanetType;
 use OGame\Models\EspionageReport;
 use OGame\Models\FleetMission;
+use OGame\Models\FleetUnion;
+use OGame\Models\FleetUnionInvite;
 use OGame\Models\Highscore;
 use OGame\Models\Planet;
 use OGame\Models\Planet\Coordinate;
@@ -23,6 +29,8 @@ use OGame\Models\Resources;
 use OGame\Models\User;
 use OGame\Services\DiplomacyService;
 use OGame\Services\FleetMissionService;
+use OGame\Services\FleetUnionService;
+use OGame\Services\MessageService;
 use OGame\Services\ObjectService;
 use OGame\Services\PlanetService;
 use OGame\Services\PlayerService;
@@ -42,6 +50,7 @@ final class WarPolicy
     private const MISSION_TYPE_ATTACK = 1;
     private const MISSION_TYPE_ACS_ATTACK = 2;
     private const MISSION_TYPE_TRANSPORT = 3;
+    private const MISSION_TYPE_ACS_DEFEND = 5;
     private const MISSION_TYPE_ESPIONAGE = 6;
     private const MISSION_TYPE_MISSILE = 10;
     private const MISSION_TYPE_EXPEDITION = 15;
@@ -70,9 +79,10 @@ final class WarPolicy
     }
 
     /**
-     * Run one pass of the war policy: save endangered fleets, scout with
-     * probes, and raid when the roll of the dice and the battle simulation
-     * agree. Returns the number of fleet missions dispatched.
+     * Run one pass of the war policy: save endangered fleets, garrison
+     * attacked alliance mates, scout with probes, answer fleet union
+     * invites, and raid when the roll of the dice and the battle
+     * simulation agree. Returns the number of fleet missions dispatched.
      */
     public function conduct(BrainSnapshot $snapshot, Personality $personality): int
     {
@@ -81,7 +91,9 @@ final class WarPolicy
         }
 
         $actions = $this->saveFleets($snapshot);
+        $actions += $this->garrisonAllies($snapshot);
         $actions += $this->spy($snapshot, $personality);
+        $actions += $this->respondToUnionInvites($snapshot);
         $actions += $this->raid($snapshot, $personality);
 
         return $actions;
@@ -206,7 +218,7 @@ final class WarPolicy
                 $candidate->getPlanetCoordinates(),
                 PlanetType::Planet,
                 $fleet,
-            );
+            ) !== null;
         }
 
         $home = $from->getPlanetCoordinates();
@@ -223,7 +235,165 @@ final class WarPolicy
             new Coordinate($home->galaxy, $home->system, 16),
             PlanetType::DeepSpace,
             $fleet,
-        );
+        ) !== null;
+    }
+
+    /**
+     * Ally garrison (fork-original, best-effort — NOT documented upstream,
+     * docs/DIPLOMACY-PLAN.md step D-10): when an alliance mate's planet
+     * takes an incoming attack, park our military fleet on the victim with
+     * an ACS Defend hold — but only when the fleet physically arrives
+     * before the attackers do, so it actually fights the battle instead of
+     * saluting an empty crater.
+     */
+    private function garrisonAllies(BrainSnapshot $snapshot): int
+    {
+        if (!config('bots.war.garrison.enabled', true)) {
+            return 0;
+        }
+
+        if (!resolve(SettingsService::class)->allianceCombatSystemOn()) {
+            return 0;
+        }
+
+        $player = $snapshot->player;
+        $member = AllianceMember::query()->where('user_id', $player->getId())->first();
+
+        if ($member === null) {
+            return 0;
+        }
+
+        $minThreat = (int) config('bots.war.garrison.min_threat_size', 10);
+        $minFleet = (int) config('bots.war.garrison.min_fleet_size', 5);
+        $holdHours = max(1, (int) config('bots.war.garrison.hold_hours', 12));
+        $maxMissions = (int) config('bots.war.garrison.actions_per_visit', 1);
+        $now = (int) Date::now()->timestamp;
+        $fleetMissionService = resolve(FleetMissionService::class, ['player' => $player]);
+
+        /** @var array<int, array{coordinate: Coordinate, type: PlanetType, earliest: int}> $requests */
+        $requests = [];
+
+        $allyPlanets = Planet::query()
+            ->where('user_id', '!=', $player->getId())
+            ->where('destroyed', 0)
+            ->whereIn('user_id', AllianceMember::query()->where('alliance_id', $member->alliance_id)->pluck('user_id'))
+            ->get();
+
+        foreach ($allyPlanets as $row) {
+            $incoming = FleetMission::query()
+                ->where('planet_id_to', $row->id)
+                ->whereIn('mission_type', [self::MISSION_TYPE_ATTACK, self::MISSION_TYPE_ACS_ATTACK])
+                ->where('processed', 0)
+                ->where('canceled', 0)
+                ->where('time_arrival', '>', $now)
+                ->where('user_id', '!=', $player->getId())
+                ->get();
+
+            if ($incoming->isEmpty()) {
+                continue;
+            }
+
+            $size = 0;
+            $earliest = PHP_INT_MAX;
+
+            foreach ($incoming as $mission) {
+                $size += $fleetMissionService->getFleetUnitCount($mission);
+                $earliest = min($earliest, (int) $mission->time_arrival);
+            }
+
+            if ($size < $minThreat) {
+                continue;
+            }
+
+            $coordinate = new Coordinate((int) $row->galaxy, (int) $row->system, (int) $row->planet);
+            $planetType = PlanetType::from((int) $row->planet_type);
+
+            // One garrison per coordinate; a second fleet would only feed the
+            // same battle one ship at a time.
+            if ($this->hasActiveMission($player, $coordinate, self::MISSION_TYPE_ACS_DEFEND)) {
+                continue;
+            }
+
+            $requests[] = ['coordinate' => $coordinate, 'type' => $planetType, 'earliest' => $earliest];
+        }
+
+        if ($requests === []) {
+            return 0;
+        }
+
+        // Garrison from the planet with the biggest military stock.
+        $from = null;
+        $bestFleet = 0;
+
+        foreach ($snapshot->planets as $planet) {
+            $amount = $this->strikeFleet($planet, 1.0)->getAmount();
+            if ($amount >= $minFleet && $amount > $bestFleet) {
+                $from = $planet;
+                $bestFleet = $amount;
+            }
+        }
+
+        if ($from === null) {
+            return 0;
+        }
+
+        $fleet = $this->strikeFleet($from, 1.0);
+
+        // Pre-check with the mission's own (holding) speed class so the ETA
+        // below matches what the dispatch will actually fly.
+        $acsDefend = GameMissionFactory::getMissionById(self::MISSION_TYPE_ACS_DEFEND, []);
+
+        // Closest battle first — the fleet cannot be in two sieges at once.
+        usort($requests, static fn (array $a, array $b): int => $a['earliest'] <=> $b['earliest']);
+
+        $missions = 0;
+
+        foreach ($requests as $request) {
+            if ($missions >= $maxMissions) {
+                break;
+            }
+
+            $duration = $fleetMissionService->calculateFleetMissionDuration(
+                $from,
+                $request['coordinate'],
+                $fleet,
+                $acsDefend,
+                10.0,
+            );
+
+            // The garrison must be on the ground when the attackers land.
+            if ($now + $duration > $request['earliest']) {
+                continue;
+            }
+
+            $consumption = $fleetMissionService->calculateConsumption(
+                $from,
+                $fleet,
+                $request['coordinate'],
+                $holdHours,
+                10.0,
+            );
+
+            if ($from->getResources()->deuterium->get() < $consumption) {
+                continue;
+            }
+
+            if (
+                $this->dispatchMission(
+                    $from,
+                    self::MISSION_TYPE_ACS_DEFEND,
+                    $request['coordinate'],
+                    $request['type'],
+                    $fleet,
+                    10.0,
+                    $holdHours,
+                ) !== null
+            ) {
+                $missions++;
+            }
+        }
+
+        return $missions;
     }
 
     /**
@@ -289,6 +459,122 @@ final class WarPolicy
                 $this->dispatchMission($launch, self::MISSION_TYPE_ESPIONAGE, $target->coordinate, PlanetType::Planet, $units)
             ) {
                 $missions++;
+            }
+        }
+
+        return $missions;
+    }
+
+    /**
+     * Fleet union invite duty (fork-original, best-effort — NOT documented
+     * upstream, docs/DIPLOMACY-PLAN.md step D-10): an alliance mate who
+     * leads a joint ACS raid invites the mates whose best-case (100 %
+     * speed) arrival still fits the union delay window. Invited bots answer
+     * on a heartbeat with their own attack on the union target, flying the
+     * speed class that gets them in on time, and bind the mission into the
+     * union. Too-slow allies (or allies without a strike fleet) let the
+     * invite sit until the union is gone.
+     */
+    private function respondToUnionInvites(BrainSnapshot $snapshot): int
+    {
+        if (!config('bots.war.acs.enabled', true)) {
+            return 0;
+        }
+
+        if (!resolve(SettingsService::class)->allianceCombatSystemOn()) {
+            return 0;
+        }
+
+        $player = $snapshot->player;
+        $invites = FleetUnionInvite::query()->where('user_id', $player->getId())->get();
+
+        if ($invites->isEmpty()) {
+            return 0;
+        }
+
+        $unionService = resolve(FleetUnionService::class);
+        $fleetMissionService = resolve(FleetMissionService::class, ['player' => $player]);
+        $minStrike = (int) config('bots.war.acs.min_join_strike', 10);
+        $maxMissions = (int) config('bots.war.acs.actions_per_visit', 1);
+        $attackMission = GameMissionFactory::getMissionById(self::MISSION_TYPE_ATTACK, []);
+        $now = (int) Date::now()->timestamp;
+
+        $missions = 0;
+
+        foreach ($invites as $invite) {
+            if ($missions >= $maxMissions) {
+                break;
+            }
+
+            $union = FleetUnion::query()->find($invite->fleet_union_id);
+
+            // Expired or dissolved unions retire the invite.
+            if ($union === null || (int) $union->time_arrival <= $now) {
+                $invite->delete();
+                continue;
+            }
+
+            if ($union->activeFleetMissions()->where('user_id', $player->getId())->exists()) {
+                continue;
+            }
+
+            $target = $union->getTargetCoordinate();
+            $targetType = PlanetType::from((int) $union->planet_type_to);
+
+            // Attack from the planet with the biggest military stock.
+            $from = null;
+            $bestFleet = 0;
+
+            foreach ($snapshot->planets as $planet) {
+                $amount = $this->strikeFleet($planet, 1.0)->getAmount();
+                if ($amount >= $minStrike && $amount > $bestFleet) {
+                    $from = $planet;
+                    $bestFleet = $amount;
+                }
+            }
+
+            if ($from === null) {
+                continue;
+            }
+
+            $fleet = $this->strikeFleet($from, 1.0);
+            $deadline = (int) $union->time_arrival + $unionService->getMaxDelayTime($union);
+
+            // Fly the usual cruise speed when that still catches the union;
+            // burn hard for the maximum speed only when it must.
+            $speed = 10.0;
+            $duration = $fleetMissionService->calculateFleetMissionDuration($from, $target, $fleet, $attackMission, $speed);
+
+            if ($now + $duration > $deadline) {
+                $speed = 100.0;
+                $duration = $fleetMissionService->calculateFleetMissionDuration($from, $target, $fleet, $attackMission, $speed);
+
+                // Even at full throttle the window has closed — leave the
+                // invite for a later union; this one fights without us.
+                if ($now + $duration > $deadline) {
+                    continue;
+                }
+            }
+
+            $consumption = $fleetMissionService->calculateConsumption($from, $fleet, $target, 0, $speed);
+
+            if ($from->getResources()->deuterium->get() < $consumption) {
+                continue;
+            }
+
+            $mission = $this->dispatchMission($from, self::MISSION_TYPE_ATTACK, $target, $targetType, $fleet, $speed);
+
+            if ($mission === null) {
+                continue;
+            }
+
+            try {
+                $unionService->joinUnion($union, $mission);
+                $missions++;
+            } catch (Throwable) {
+                // The window closed between the pre-check and the launch
+                // (another ally synced the union to a later arrival). The
+                // fleet flies on as a lone attack on the alliance target.
             }
         }
 
@@ -362,6 +648,15 @@ final class WarPolicy
                 continue;
             }
 
+            // Never start a second parallel attack on a coordinate that
+            // already has one of our fleets inbound (union joins included).
+            if (
+                $this->hasActiveMission($player, $target->coordinate, self::MISSION_TYPE_ATTACK) ||
+                $this->hasActiveMission($player, $target->coordinate, self::MISSION_TYPE_ACS_ATTACK)
+            ) {
+                continue;
+            }
+
             if ($this->avoided($player, $target->coordinate, $now)) {
                 continue;
             }
@@ -430,11 +725,22 @@ final class WarPolicy
                     break;
                 }
 
-                if (
-                    $this->dispatchMission($from, self::MISSION_TYPE_ATTACK, $target->coordinate, PlanetType::Planet, $units)
-                ) {
+                $launchedMission = $this->dispatchMission(
+                    $from,
+                    self::MISSION_TYPE_ATTACK,
+                    $target->coordinate,
+                    PlanetType::Planet,
+                    $units,
+                );
+
+                if ($launchedMission !== null) {
                     $missions++;
                     $launched = true;
+
+                    // Joint raid duty (fork-original D-10): an alliance
+                    // officer wraps the fresh attack into a fleet union and
+                    // invites the mates who could still catch it.
+                    $this->leadUnion($snapshot, $personality, $launchedMission);
                 }
 
                 break;
@@ -927,9 +1233,10 @@ final class WarPolicy
     }
 
     /**
-     * Dispatch one fleet mission with empty cargo at full speed. Returns
-     * false (instead of throwing) when the engine rejects the order, so one
-     * rejected war mission never interrupts the whole brain visit.
+     * Dispatch one fleet mission with empty cargo. Returns the created
+     * mission (or null instead of throwing when the engine rejects the
+     * order), so one rejected war mission never interrupts the whole
+     * brain visit.
      */
     private function dispatchMission(
         PlanetService $from,
@@ -937,28 +1244,170 @@ final class WarPolicy
         Coordinate $destination,
         PlanetType $destinationType,
         UnitCollection $units,
-    ): bool {
+        float $speedPercent = 10.0,
+        int $holdingHours = 0,
+    ): FleetMission|null {
         $player = $from->getPlayer();
         if ($player === null) {
-            return false;
+            return null;
         }
 
         $fleetMissionService = resolve(FleetMissionService::class, ['player' => $player]);
 
         try {
-            $fleetMissionService->createNewFromPlanet(
+            return $fleetMissionService->createNewFromPlanet(
                 $from,
                 $destination,
                 $destinationType,
                 $missionType,
                 $units,
                 new Resources(0, 0, 0, 0),
-                10.0,
+                $speedPercent,
+                $holdingHours,
+            );
+        } catch (Throwable) {
+            return null;
+        }
+    }
+
+    /**
+     * Union leadership (fork-original, best-effort — NOT documented
+     * upstream, docs/DIPLOMACY-PLAN.md step D-10): a raiding alliance
+     * officer (founder or rank with `manage_ally`) converts the attack it
+     * just launched into a fleet union and invites the alliance mates
+     * whose best-case (100 % speed) arrival would still fit the union
+     * delay window. Quieter personalities never lead — they only ever
+     * join unions their betters started.
+     */
+    private function leadUnion(BrainSnapshot $snapshot, Personality $personality, FleetMission $mission): void
+    {
+        if (!config('bots.war.acs.enabled', true)) {
+            return;
+        }
+
+        if ($personality->aggression < (float) config('bots.war.acs.min_aggression_lead', 0.7)) {
+            return;
+        }
+
+        if (!resolve(SettingsService::class)->allianceCombatSystemOn()) {
+            return;
+        }
+
+        $player = $snapshot->player;
+        $member = AllianceMember::query()->where('user_id', $player->getId())->first();
+
+        // Only alliance officers lead joint raids.
+        if ($member === null || !$member->hasPermission(AllianceRank::PERMISSION_MANAGE_ALLY)) {
+            return;
+        }
+
+        $unionService = resolve(FleetUnionService::class);
+
+        try {
+            $union = $unionService->createUnion($mission);
+        } catch (Throwable) {
+            return;
+        }
+
+        $maxInvites = max(0, (int) config('bots.war.acs.max_invites', 4));
+        $targetCoordinate = new Coordinate((int) $mission->galaxy_to, (int) $mission->system_to, (int) $mission->position_to);
+        $targetPlayerName = '';
+        $targetPlanet = $this->planetServiceFactory->makeForCoordinate(
+            $targetCoordinate,
+            true,
+            PlanetType::from((int) $mission->type_to),
+        );
+
+        if ($targetPlanet !== null && $targetPlanet->getPlayer() !== null) {
+            $targetPlayerName = $targetPlanet->getPlayer()->getUsername(false);
+        }
+
+        $senderName = $player->getUsername(false);
+        $targetCoords = $mission->galaxy_to . ':' . $mission->system_to . ':' . $mission->position_to;
+        $arrivalTime = date('d.m.Y H:i:s', (int) $union->time_arrival);
+        $messageService = resolve(MessageService::class);
+        $invited = 0;
+
+        $mates = AllianceMember::query()
+            ->where('alliance_id', $member->alliance_id)
+            ->where('user_id', '!=', $player->getId())
+            ->get();
+
+        foreach ($mates as $mate) {
+            if ($invited >= $maxInvites) {
+                break;
+            }
+
+            if (!$this->allyCanReachUnion($mate->user_id, $union, $unionService)) {
+                continue;
+            }
+
+            FleetUnionInvite::firstOrCreate([
+                'fleet_union_id' => $union->id,
+                'user_id' => (int) $mate->user_id,
+            ]);
+
+            $matePlayer = $this->playerServiceFactory->make((int) $mate->user_id, false);
+            $messageService->sendSystemMessageToPlayer($matePlayer, FleetUnionInviteMessage::class, [
+                'sender_name' => $senderName,
+                'union_name' => 'KV' . $union->id,
+                'target_player' => $targetPlayerName,
+                'target_coords' => $targetCoords,
+                'arrival_time' => $arrivalTime,
+            ]);
+
+            $invited++;
+        }
+    }
+
+    /**
+     * Whether one alliance mate could still catch a fleet union: at least
+     * one of their planets must hold a strike fleet that reaches the union
+     * target at 100 % speed before the union's delay window closes.
+     */
+    private function allyCanReachUnion(int $userId, FleetUnion $union, FleetUnionService $unionService): bool
+    {
+        $minStrike = (int) config('bots.war.acs.min_join_strike', 10);
+        $attackMission = GameMissionFactory::getMissionById(self::MISSION_TYPE_ATTACK, []);
+        $now = (int) Date::now()->timestamp;
+        $deadline = (int) $union->time_arrival + $unionService->getMaxDelayTime($union);
+
+        $planets = Planet::query()->where('user_id', $userId)->where('destroyed', 0)->get();
+
+        foreach ($planets as $row) {
+            $planet = $this->planetServiceFactory->make((int) $row->id, false);
+
+            if ($planet === null) {
+                continue;
+            }
+
+            $planetPlayer = $planet->getPlayer();
+
+            if ($planetPlayer === null) {
+                continue;
+            }
+
+            $fleet = $this->strikeFleet($planet, 1.0);
+
+            if ($fleet->getAmount() < $minStrike) {
+                continue;
+            }
+
+            $fleetMissionService = resolve(FleetMissionService::class, ['player' => $planetPlayer]);
+
+            $duration = $fleetMissionService->calculateFleetMissionDuration(
+                $planet,
+                $union->getTargetCoordinate(),
+                $fleet,
+                $attackMission,
+                100.0,
             );
 
-            return true;
-        } catch (Throwable) {
-            return false;
+            if ($now + $duration <= $deadline) {
+                return true;
+            }
         }
+
+        return false;
     }
 }

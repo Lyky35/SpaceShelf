@@ -319,6 +319,55 @@ return [
             'actions_per_visit' => 1,
         ],
 
+        // Ally garrisons (fork-original, best-effort — NOT a documented
+        // vanilla mechanic, docs/DIPLOMACY-PLAN.md step D-10): when an
+        // alliance mate's planet takes an incoming attack the bot parks
+        // its military fleet on the victim via an ACS Defend (mission 5)
+        // hold — but only when the fleet physically arrives before the
+        // attackers do.
+        'garrison' => [
+            // Master switch for ally garrisoning.
+            'enabled' => true,
+
+            // Ignore incoming attack fleets smaller than this many units.
+            'min_threat_size' => 10,
+
+            // The garrison itself must be at least this many units strong.
+            'min_fleet_size' => 5,
+
+            // Hours the fleet holds at the ally planet before flying home.
+            'hold_hours' => 12,
+
+            // Maximum garrison missions dispatched per heartbeat.
+            'actions_per_visit' => 1,
+        ],
+
+        // Joint ACS raids (fork-original, best-effort — NOT a documented
+        // vanilla mechanic, docs/DIPLOMACY-PLAN.md step D-10): a raiding
+        // alliance officer wraps a fresh attack into a fleet union and
+        // invites alliance mates whose 100 %-speed arrival would still
+        // fit the union delay window; invited bots answer on a later
+        // heartbeat with their own attack if they can make the window.
+        'acs' => [
+            // Master switch for leading AND joining fleet unions.
+            'enabled' => true,
+
+            // Only personalities at or above this aggression lead unions;
+            // quieter alliance mates only ever join unions (generals lead,
+            // everybody else follows).
+            'min_aggression_lead' => 0.7,
+
+            // Maximum invites per union (vanilla caps unions at 5 players,
+            // the leader takes one slot).
+            'max_invites' => 4,
+
+            // Joining allies dispatch at least this many strike units.
+            'min_join_strike' => 10,
+
+            // Maximum union-join missions dispatched per heartbeat.
+            'actions_per_visit' => 1,
+        ],
+
         // Fork-original diplomacy layer (best-effort, NOT documented
         // upstream): neutral/war states between account pairs, declared
         // after attacks and honoured by the war policy's targeting.

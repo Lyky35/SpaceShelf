@@ -392,23 +392,34 @@ dice clock stays untouched; human-founded alliances are exempt.
 7 tests in `BotAllianceLeaveTest` (mt_srand-pinned fire/skip rolls —
 seeds depend on the container's PHP mt_rand sequence).
 
-#### D-10. Ally cooperation: defence + joint ACS attacks
-Needs: bots garrison allies under attack and run ACS raids with invite
-requests bounded by arrival windows. (ACS itself already exists:
-`FleetUnionService` + invites + `getMaxDelayTime`.)
-Impl:
-- [ ] extend `WarPolicy::saveFleet()`'s incoming-mission scan: hostile
-      fleet inbound to an **alliance-mate's** coord → dispatch mission 5
-      (ACS Defend/hold) when ETA fits the battle window.
-- [ ] raid leaders (rank with `manage_ally`): after dispatching an
-      attack, `FleetUnionService::createUnion()`, then `FleetUnionInvite`
-      alliance members that pass the FleetController-style 100 %-speed
-      arrival check; bot members with fitting ETA call `joinUnion()` on
-      their next heartbeat.
-- [ ] personality gate: only generals (aggression ≥ threshold) lead ACS;
-      others only join.
-Tests: union row + invites created; too-slow ally not invited/joined;
-defence fleet arrives before the incoming attacker.
+#### D-10. Ally cooperation: defence + joint ACS attacks — DONE (2026-12-04)
+Shipped in `WarPolicy`:
+- `garrisonAllies()` (runs after the fleet-save pass): incoming hostile
+  attacks on alliance-mate planets draw the bot's strike fleet onto the
+  victim via ACS Defend (mission 5) with a `bots.war.garrison.hold_hours`
+  hold, but only when the hold-speed ETA physically beats the earliest
+  attacker arrival; fuel-checked, one garrison per coordinate per visit.
+- `leadUnion()` (hooked into `raid()` right after an attack launch):
+  alliance founders/officers (rank with `manage_ally`) at or above
+  `bots.war.acs.min_aggression_lead` convert the fresh attack into a
+  `FleetUnion` and `FleetUnionInvite` (message included) the mates whose
+  100 %-speed arrival from any of their planets still fits the union's
+  delay window; quieter profiles and plain members only ever join.
+- `respondToUnionInvites()` (runs before raids each heartbeat): invited
+  bots attack the union target with their own strike fleet, cruising at
+  10 % speed when that catches the window and burning to 100 % only when
+  it must, then bind the mission via `joinUnion()`; unions past their
+  arrival retire the invite row, too-slow allies never even launch.
+- `raid()` now skips coordinates that already have one of our attack or
+  ACS-attack missions inbound; `dispatchMission` returns the created
+  `FleetMission` (or null) and takes speed/hold parameters.
+Config: `bots.war.garrison.*` + `bots.war.acs.*`. 7 tests in
+`BotAllyCooperationTest` (garrison dispatch + arrival-before-attacker,
+too-late and non-ally refusals, union + invite rows with the unreachable
+mate excluded, aggression gate, invited-ally join sync, closed-window
+refusal). Full suite 1445 passed + 42 notices.
+
+## Diplomacy track status: D-1 … D-10 all shipped.
 
 Sequencing note: D-1→D-3 are backend and invisible until D-4; ship D-1..D-4
 as the "war" milestone (verify live in dev universe), D-5 any time, D-6..D-9
