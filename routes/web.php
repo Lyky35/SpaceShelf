@@ -200,6 +200,8 @@ Route::middleware(['auth', 'banned', 'globalgame', 'locale', 'firstlogin'])->gro
     Route::post('/alliance/members/kick', [AllianceController::class, 'kickMemberAction'])->name('alliance.members.kick');
     Route::post('/alliance/members/assign-rank', [AllianceController::class, 'assignRankAction'])->name('alliance.members.assign-rank');
     Route::post('/alliance/text/update', [AllianceController::class, 'updateAllianceText'])->name('alliance.text.update');
+    Route::post('/alliance/dissolve', [AllianceController::class, 'dissolve'])->name('alliance.dissolve');
+    Route::post('/alliance/transfer-leadership', [AllianceController::class, 'transferLeadership'])->name('alliance.transfer-leadership');
 
     Route::get('/premium', [PremiumController::class, 'index'])->name('premium.index');
     Route::post('/premium/officer/hire', [PremiumController::class, 'hire'])->name('premium.officer.hire');

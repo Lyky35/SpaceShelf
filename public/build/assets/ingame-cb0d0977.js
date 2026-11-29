@@ -63765,7 +63765,7 @@ Alliance.prototype.onClickSubmitDisolve = function (e) {
   let that = this;
   this.loadingIndicator.show();
   errorBoxDecision(this.loca.LOCA_ALL_NETWORK_ATTENTION, this.loca.LOCA_NETWORK_ALLY_GIVEUP, this.loca.LOCA_ALL_YES, this.loca.LOCA_ALL_NO, function () {
-    $.post(this.urlDissolve, params, that.handleResponse.bind(that)).done(that.onAjaxDone.bind(that));
+    $.post(that.urlDissolve, params, that.handleResponse.bind(that)).done(that.onAjaxDone.bind(that));
   }, function () {
     that.loadingIndicator.hide();
   });
@@ -63781,7 +63781,7 @@ Alliance.prototype.onClickSubmitTransferLeadership = function (e) {
   let that = this;
   this.loadingIndicator.show();
   errorBoxDecision(this.loca.LOCA_ALL_NETWORK_ATTENTION, this.loca.LOCA_NETWORK_ALLY_TAKEOVER_ARE_YOU_SURE, this.loca.LOCA_ALL_YES, this.loca.LOCA_ALL_NO, function () {
-    $.post(this.urlTransferLeadership, params, that.handleResponse.bind(that)).done(that.onAjaxDone.bind(that));
+    $.post(that.urlTransferLeadership, params, that.handleResponse.bind(that)).done(that.onAjaxDone.bind(that));
   }, function () {
     that.loadingIndicator.hide();
   });
@@ -63795,7 +63795,7 @@ Alliance.prototype.onClickSubmitTakeoverLeadership = function (e) {
   let that = this;
   this.loadingIndicator.show();
   errorBoxDecision(this.loca.LOCA_ALL_NETWORK_ATTENTION, this.loca.LOCA_ALLY_TAKEOVER_QUESTION, this.loca.LOCA_ALL_YES, this.loca.LOCA_ALL_NO, function () {
-    $.post(this.urlTakeoverLeadership, params, that.handleResponse.bind(that)).done(that.onAjaxDone.bind(that));
+    $.post(that.urlTakeoverLeadership, params, that.handleResponse.bind(that)).done(that.onAjaxDone.bind(that));
   }, function () {
     that.loadingIndicator.hide();
   });
@@ -63809,7 +63809,7 @@ Alliance.prototype.onClickLeaveAlliance = function (e) {
   let that = this;
   this.loadingIndicator.show();
   errorBoxDecision(this.loca.LOCA_ALL_NETWORK_ATTENTION, this.loca.locaAllyLeaveQuestion, this.loca.LOCA_ALL_YES, this.loca.LOCA_ALL_NO, function () {
-    $.post(this.urlLeaveAlliance, params, that.handleResponse.bind(that)).done(that.onAjaxDone.bind(that));
+    $.post(that.urlLeaveAlliance, params, that.handleResponse.bind(that)).done(that.onAjaxDone.bind(that));
   }, function () {
     that.loadingIndicator.hide();
   });

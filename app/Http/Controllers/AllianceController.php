@@ -239,7 +239,8 @@ class AllianceController extends OGameController
             'urlUpdateTag' => route('alliance.action') . '?action=update_tag',
             'urlUpdateName' => route('alliance.action') . '?action=update_name',
             'urlUpdateTagName' => route('alliance.action') . '?action=update_tag_name',
-            'urlDissolve' => route('alliance.action') . '?action=disband_alliance',
+            'urlDissolve' => route('alliance.dissolve'),
+            'urlTransferLeadership' => route('alliance.transfer-leadership'),
         ]);
     }
 
@@ -858,6 +859,80 @@ class AllianceController extends OGameController
             }
 
             return redirect()->back()->withErrors(['error' => $e->getMessage()]);
+        }
+    }
+
+    /**
+     * Dissolve (delete) the current player's alliance.
+     *
+     * Separate endpoint because the vanilla Alliance JS in the legacy bundle
+     * posts { _token } to urlDissolve (no action field). The JSON shape matches
+     * Alliance.handleResponse: status/message/newAjaxToken (+ redirectUrl).
+     *
+     * @param Request $request
+     * @param AllianceService $allianceService
+     * @param PlayerService $player
+     * @return JsonResponse
+     */
+    public function dissolve(Request $request, AllianceService $allianceService, PlayerService $player): JsonResponse
+    {
+        try {
+            $allianceId = $player->getUser()->alliance_id;
+            if ($allianceId === null) {
+                throw new Exception(__('t_ingame.alliance.msg_not_in_alliance'));
+            }
+
+            $allianceService->disbandAlliance($allianceId, $player->getId());
+
+            return response()->json([
+                'status' => 'success',
+                'message' => __('t_ingame.alliance.msg_disbanded'),
+                'newAjaxToken' => csrf_token(),
+                'redirectUrl' => route('alliance.index'),
+            ]);
+        } catch (Exception $e) {
+            return response()->json([
+                'status' => 'failure',
+                'message' => $e->getMessage(),
+                'newAjaxToken' => csrf_token(),
+            ], 400);
+        }
+    }
+
+    /**
+     * Pass the alliance on (transfer foundership) to a Right Hand member.
+     *
+     * Separate endpoint because the vanilla Alliance JS posts
+     * { newLeaderId, _token } to urlTransferLeadership when the management
+     * tab's .transferLeadership button (#assignally) is clicked.
+     *
+     * @param Request $request
+     * @param AllianceService $allianceService
+     * @param PlayerService $player
+     * @return JsonResponse
+     */
+    public function transferLeadership(Request $request, AllianceService $allianceService, PlayerService $player): JsonResponse
+    {
+        try {
+            $allianceId = $player->getUser()->alliance_id;
+            if ($allianceId === null) {
+                throw new Exception(__('t_ingame.alliance.msg_not_in_alliance'));
+            }
+
+            // The vanilla bundle's field name for the takeover target.
+            $allianceService->passOnAlliance($allianceId, (int)$request->input('newLeaderId'), $player->getId());
+
+            return response()->json([
+                'status' => 'success',
+                'message' => __('t_ingame.alliance.msg_passed_on'),
+                'newAjaxToken' => csrf_token(),
+            ]);
+        } catch (Exception $e) {
+            return response()->json([
+                'status' => 'failure',
+                'message' => $e->getMessage(),
+                'newAjaxToken' => csrf_token(),
+            ], 400);
         }
     }
 

@@ -601,7 +601,7 @@ class AllianceTest extends IsolatedAccountTestCase
         $this->assertSame($member->id, (int) $alliance->founder_user_id);
     }
 
-    public function testManagementTabRendersWiredDisbandButton(): void
+    public function testManagementTabWiresVanillaDissolveAndTransferEndpoints(): void
     {
         $allianceService = resolve(AllianceService::class);
         $alliance = $allianceService->createAlliance($this->currentUserId, $this->uniqueTag(), $this->uniqueName());
@@ -613,12 +613,56 @@ class AllianceTest extends IsolatedAccountTestCase
         $response = $this->getJson(route('alliance.ajax.management'));
         $response->assertStatus(200);
 
+        // The vanilla Alliance JS posts to these; without them $.post(undefined)
+        // hits the current page and dies with a 405.
+        $response->assertJsonPath('urlDissolve', route('alliance.dissolve'));
+        $response->assertJsonPath('urlTransferLeadership', route('alliance.transfer-leadership'));
+
+        // And the markup must match the selectors the vanilla bundle binds.
         $html = $response->json('content.alliance/alliance_management');
         $this->assertIsString($html);
         $this->assertStringContainsString('class="dissolve action btn_blue"', $html);
-        $this->assertStringContainsString("action: 'disband_alliance'", $html);
-        $this->assertStringContainsString('class="passOn action btn_blue"', $html);
-        $this->assertStringContainsString("action: 'pass_on_alliance'", $html);
+        $this->assertStringContainsString('id="assignally"', $html);
+        $this->assertStringContainsString('id="newLeaderId"', $html);
+        $this->assertStringContainsString('class="transferLeadership action btn_blue"', $html);
+    }
+
+    public function testDissolveViaVanillaEndpoint(): void
+    {
+        $allianceService = resolve(AllianceService::class);
+        $alliance = $allianceService->createAlliance($this->currentUserId, $this->uniqueTag(), $this->uniqueName());
+
+        // The vanilla bundle posts only { _token } here (no action field).
+        $response = $this->postJson(route('alliance.dissolve'), []);
+        $response->assertStatus(200);
+        $response->assertJsonStructure(['status', 'message', 'newAjaxToken', 'redirectUrl']);
+        $response->assertJson(['status' => 'success']);
+
+        $this->assertNull(Alliance::find($alliance->id));
+
+        $updatedUser = User::find($this->currentUserId);
+        if ($updatedUser === null) {
+            $this->fail('User not found.');
+        }
+        $this->assertNull($updatedUser->alliance_id);
+    }
+
+    public function testTransferLeadershipViaVanillaEndpoint(): void
+    {
+        $allianceService = resolve(AllianceService::class);
+        $alliance = $allianceService->createAlliance($this->currentUserId, $this->uniqueTag(), $this->uniqueName());
+        $member = User::factory()->create();
+        $this->joinEligibleMember($allianceService, $alliance, $member);
+
+        // The vanilla bundle sends the target as newLeaderId.
+        $response = $this->postJson(route('alliance.transfer-leadership'), [
+            'newLeaderId' => $member->id,
+        ]);
+        $response->assertStatus(200);
+        $response->assertJson(['status' => 'success']);
+
+        $alliance->refresh();
+        $this->assertSame($member->id, (int) $alliance->founder_user_id);
     }
 
     /**
