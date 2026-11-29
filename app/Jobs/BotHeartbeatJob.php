@@ -7,6 +7,7 @@ use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Bus\Dispatchable;
 use Illuminate\Queue\InteractsWithQueue;
 use Illuminate\Support\Facades\Log;
+use OGame\Bots\BotAllianceService;
 use OGame\Bots\BotRegistry;
 use OGame\Bots\Brain\BotBrain;
 use OGame\Bots\Brain\SnapshotBuilder;
@@ -121,6 +122,14 @@ class BotHeartbeatJob implements ShouldQueue
                 $snapshotBuilder->build($player),
                 $bot->personalityObject()
             );
+
+            // Alliance upkeep while "logged in": answer bot-alliance
+            // invitations and review player applications (fork-original D-8).
+            try {
+                resolve(BotAllianceService::class)->runHeartbeatDuties($bot);
+            } catch (Throwable $e) {
+                Log::error(sprintf('SpaceShelf bot %d: alliance duties failed: %s', $bot->id, $e->getMessage()));
+            }
 
             $botRegistry->markHeartbeatComplete($bot, $actions);
 

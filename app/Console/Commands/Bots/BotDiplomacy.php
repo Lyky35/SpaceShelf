@@ -24,14 +24,15 @@ class BotDiplomacy extends Command
 
         $result = $botAllianceService->runFoundingPass();
 
-        if ($result['alliances'] > 0) {
+        if ($result['alliances'] > 0 || $result['invited'] > 0) {
             $this->info(sprintf(
-                'Bot diplomacy: founded %d alliance(s), enrolled %d bot(s).',
+                'Bot diplomacy: founded %d alliance(s), enrolled %d bot(s), sent %d invitation(s).',
                 $result['alliances'],
-                $result['members']
+                $result['members'],
+                $result['invited']
             ));
         } else {
-            $this->info('Bot diplomacy: nothing to found this cycle.');
+            $this->info('Bot diplomacy: nothing to do this cycle.');
         }
 
         return 0;

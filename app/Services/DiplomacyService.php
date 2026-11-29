@@ -101,6 +101,57 @@ class DiplomacyService
     }
 
     /**
+     * Union of the war partners of several accounts (fork-original helper,
+     * used by the bot alliance invite pass to map a group's enemy set).
+     * The input accounts themselves never appear in the result.
+     *
+     * @param array<int, int> $userIds
+     * @return array<int, int>
+     */
+    public function warPartnersOfUserIds(array $userIds): array
+    {
+        if ($userIds === []) {
+            return [];
+        }
+
+        $now = Date::now();
+
+        $rows = DiplomacyState::query()
+            ->where('state', DiplomacyState::STATE_WAR)
+            ->where(function ($query) use ($userIds): void {
+                $query->whereIn('user_a_id', $userIds)->orWhereIn('user_b_id', $userIds);
+            })
+            ->where(function ($query) use ($now): void {
+                $query->whereNull('war_expires_at')->orWhere('war_expires_at', '>', $now);
+            })
+            ->get(['user_a_id', 'user_b_id']);
+
+        $partners = [];
+        foreach ($rows as $row) {
+            if (in_array($row->user_a_id, $userIds, true)) {
+                $partners[] = $row->user_b_id;
+            }
+            if (in_array($row->user_b_id, $userIds, true)) {
+                $partners[] = $row->user_a_id;
+            }
+        }
+
+        return array_values(array_unique(array_diff($partners, $userIds)));
+    }
+
+    /**
+     * Whether the account is currently at war with any of the given accounts.
+     *
+     * @param int $userId
+     * @param array<int, int> $otherUserIds
+     * @return bool
+     */
+    public function atWarWithAnyOf(int $userId, array $otherUserIds): bool
+    {
+        return count(array_intersect($this->warPartnerIds($userId), $otherUserIds)) > 0;
+    }
+
+    /**
      * Declare war on another account. Wars are locked for their full duration:
      * re-declaring while at war keeps the original expiry (no extension).
      *

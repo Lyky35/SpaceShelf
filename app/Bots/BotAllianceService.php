@@ -4,12 +4,16 @@ namespace OGame\Bots;
 
 use Exception;
 use Illuminate\Support\Facades\Log;
+use OGame\Models\Alliance;
+use OGame\Models\AllianceInvitation;
 use OGame\Models\AllianceMember;
 use OGame\Models\AllianceRank;
+use OGame\Models\Bot;
 use OGame\Models\DiplomacyState;
 use OGame\Models\Highscore;
 use OGame\Models\User;
 use OGame\Services\AllianceService;
+use OGame\Services\DiplomacyService;
 
 /**
  * Founds alliances for bot groups that share a war enemy (fork-original,
@@ -28,18 +32,19 @@ class BotAllianceService
         private BotRegistry $botRegistry,
         private AllianceService $allianceService,
         private AllianceNameGenerator $nameGenerator,
+        private DiplomacyService $diplomacyService,
     ) {
     }
 
     /**
      * Run one founding pass.
      *
-     * @return array{alliances: int, members: int} Founded alliance count and
-     *                                              total bots that joined them.
+     * @return array{alliances: int, members: int, invited: int} Founded
+     *         alliance count, bots enrolled, and invitations sent.
      */
     public function runFoundingPass(): array
     {
-        $result = ['alliances' => 0, 'members' => 0];
+        $result = ['alliances' => 0, 'members' => 0, 'invited' => 0];
 
         if (!config('bots.alliance.enabled', true)) {
             return $result;
@@ -66,70 +71,279 @@ class BotAllianceService
             ->pluck('id')
             ->all();
 
-        if (count($unalliedBotIds) < $minGroupSize) {
-            return $result;
-        }
+        if (count($unalliedBotIds) >= $minGroupSize) {
+            // Group unallied bots by the enemy they are at war with (active wars
+            // only; expired rows are neutralised by the scheduler).
+            $groups = [];
+            $warRows = DiplomacyState::query()
+                ->where('state', DiplomacyState::STATE_WAR)
+                ->where('war_expires_at', '>', now())
+                ->get();
 
-        // Group unallied bots by the enemy they are at war with (active wars
-        // only; expired rows are neutralised by the scheduler).
-        $groups = [];
-        $warRows = DiplomacyState::query()
-            ->where('state', DiplomacyState::STATE_WAR)
-            ->where('war_expires_at', '>', now())
-            ->get();
-
-        foreach ($warRows as $row) {
-            $sides = [$row->user_a_id => $row->user_b_id, $row->user_b_id => $row->user_a_id];
-            foreach ($sides as $botSide => $enemyId) {
-                if (in_array($botSide, $unalliedBotIds, true)) {
-                    $groups[$enemyId][] = $botSide;
+            foreach ($warRows as $row) {
+                $sides = [$row->user_a_id => $row->user_b_id, $row->user_b_id => $row->user_a_id];
+                foreach ($sides as $botSide => $enemyId) {
+                    if (in_array($botSide, $unalliedBotIds, true)) {
+                        $groups[$enemyId][] = $botSide;
+                    }
                 }
             }
-        }
 
-        // Bots claimed by an earlier group this cycle must not be founded
-        // into a second alliance.
-        $claimed = [];
+            // Bots claimed by an earlier group this cycle must not be founded
+            // into a second alliance.
+            $claimed = [];
 
-        foreach ($groups as $botIds) {
-            $candidates = [];
-            $combinedScore = 0;
+            foreach ($groups as $botIds) {
+                $candidates = [];
+                $combinedScore = 0;
 
-            foreach (array_unique($botIds) as $botUserId) {
-                if (isset($claimed[$botUserId])) {
+                foreach (array_unique($botIds) as $botUserId) {
+                    if (isset($claimed[$botUserId])) {
+                        continue;
+                    }
+
+                    // Fresh re-read: the bot may have joined an alliance through
+                    // a player invite or an earlier group in this same pass.
+                    $user = User::find($botUserId);
+                    if ($user === null || $user->alliance_id !== null) {
+                        continue;
+                    }
+
+                    $score = (int) Highscore::query()->where('player_id', $botUserId)->value('general');
+                    $candidates[$botUserId] = $score;
+                    $combinedScore += $score;
+                }
+
+                if (count($candidates) < $minGroupSize || $combinedScore < $minFoundScore) {
                     continue;
                 }
 
-                // Fresh re-read: the bot may have joined an alliance through
-                // a player invite or an earlier group in this same pass.
-                $user = User::find($botUserId);
-                if ($user === null || $user->alliance_id !== null) {
-                    continue;
+                try {
+                    $joined = $this->foundAlliance($candidates);
+                    $result['alliances']++;
+                    $result['members'] += $joined;
+
+                    foreach (array_keys($candidates) as $botUserId) {
+                        $claimed[$botUserId] = true;
+                    }
+                } catch (Exception $e) {
+                    Log::error('Bot alliance founding failed', ['error' => $e->getMessage()]);
                 }
-
-                $score = (int) Highscore::query()->where('player_id', $botUserId)->value('general');
-                $candidates[$botUserId] = $score;
-                $combinedScore += $score;
             }
+        }
 
-            if (count($candidates) < $minGroupSize || $combinedScore < $minFoundScore) {
-                continue;
-            }
-
+        // Keep the invitation pipeline warm for every bot alliance, including
+        // ones founded in earlier cycles (D-8): targets are alliance-less
+        // accounts that share a war enemy with the alliance.
+        $botAlliances = Alliance::query()->whereIn('founder_user_id', $botUserIds)->get();
+        foreach ($botAlliances as $botAlliance) {
             try {
-                $joined = $this->foundAlliance($candidates);
-                $result['alliances']++;
-                $result['members'] += $joined;
-
-                foreach (array_keys($candidates) as $botUserId) {
-                    $claimed[$botUserId] = true;
-                }
+                $result['invited'] += $this->inviteWarPartners($botAlliance);
             } catch (Exception $e) {
-                Log::error('Bot alliance founding failed', ['error' => $e->getMessage()]);
+                Log::error('Bot alliance invite pass failed', [
+                    'alliance_id' => $botAlliance->id,
+                    'error' => $e->getMessage(),
+                ]);
             }
         }
 
         return $result;
+    }
+
+    /**
+     * Invite alliance-less accounts that share a war enemy with this bot
+     * alliance (two hops on the war graph: member -> enemy -> enemy's other
+     * war partners). Capped at the pending-invite and membership limits.
+     *
+     * @param Alliance $alliance
+     * @return int invitations sent this pass
+     */
+    public function inviteWarPartners(Alliance $alliance): int
+    {
+        $memberIds = AllianceMember::query()
+            ->where('alliance_id', $alliance->id)
+            ->pluck('user_id')
+            ->map(fn (int|string $id): int => (int) $id)
+            ->all();
+
+        if (count($memberIds) >= (int) config('bots.alliance.max_members', 16)) {
+            return 0;
+        }
+
+        $pendingInvites = AllianceInvitation::query()
+            ->where('alliance_id', $alliance->id)
+            ->where('status', AllianceInvitation::STATUS_PENDING)
+            ->count();
+
+        $slots = max(0, (int) config('bots.alliance.max_invites', 12) - $pendingInvites);
+        if ($slots === 0) {
+            return 0;
+        }
+
+        $enemies = $this->diplomacyService->warPartnersOfUserIds($memberIds);
+        if ($enemies === []) {
+            return 0;
+        }
+
+        $candidateIds = $this->diplomacyService->warPartnersOfUserIds($enemies);
+        $candidateIds = array_values(array_diff($candidateIds, $memberIds, $enemies));
+        if ($candidateIds === []) {
+            return 0;
+        }
+
+        // Never re-invite anyone this alliance has already asked (any status).
+        $alreadyInvited = AllianceInvitation::query()
+            ->where('alliance_id', $alliance->id)
+            ->pluck('user_id')
+            ->map(fn (int|string $id): int => (int) $id)
+            ->all();
+
+        $invited = 0;
+        foreach ($candidateIds as $targetId) {
+            if ($invited >= $slots) {
+                break;
+            }
+            if (in_array($targetId, $alreadyInvited, true)) {
+                continue;
+            }
+
+            $target = User::find($targetId);
+            if ($target === null || $target->alliance_id !== null) {
+                continue;
+            }
+
+            try {
+                $this->allianceService->inviteToAlliance(
+                    (int) $alliance->founder_user_id,
+                    (int) $alliance->id,
+                    (int) $targetId
+                );
+                $invited++;
+            } catch (Exception) {
+                // Cooldown, self-invite, race — skip this candidate.
+                continue;
+            }
+        }
+
+        return $invited;
+    }
+
+    /**
+     * Per-heartbeat alliance duties for a bot (D-8): auto-accept pending
+     * invitations from bot alliances as long as the shared war enemy still
+     * holds, and review pending applications when the bot runs (or holds
+     * application rights in) a bot alliance.
+     */
+    public function runHeartbeatDuties(Bot $bot): void
+    {
+        $user = User::find((int) $bot->user_id);
+        if ($user === null) {
+            return;
+        }
+
+        $this->respondToBotAllianceInvitations($user);
+        $this->reviewPendingApplications($user);
+    }
+
+    /**
+     * A bot invited by a bot alliance joins on its next heartbeat while the
+     * casus belli is still fresh (still at war with one of the alliance's
+     * enemies, and not itself at war with any member).
+     */
+    private function respondToBotAllianceInvitations(User $user): void
+    {
+        $invitations = AllianceInvitation::query()
+            ->where('user_id', $user->id)
+            ->where('status', AllianceInvitation::STATUS_PENDING)
+            ->get();
+
+        foreach ($invitations as $invitation) {
+            $alliance = Alliance::find($invitation->alliance_id);
+            if ($alliance === null || !$this->allianceService->isBotAlliance($alliance)) {
+                continue;
+            }
+
+            if (!$this->sharesWarEnemyWith((int) $user->id, $alliance)) {
+                continue;
+            }
+
+            try {
+                $this->allianceService->respondToInvitation((int) $invitation->id, (int) $user->id, true);
+            } catch (Exception $e) {
+                Log::error('Bot invitation auto-accept failed', [
+                    'bot_user_id' => $user->id,
+                    'invitation_id' => $invitation->id,
+                    'error' => $e->getMessage(),
+                ]);
+            }
+        }
+    }
+
+    /**
+     * Bot founders/officers review pending applications with the join gates:
+     * qualifying players are accepted, the rest rejected (both notify the
+     * applicant through the standard game messages).
+     */
+    private function reviewPendingApplications(User $user): void
+    {
+        if ($user->alliance_id === null) {
+            return;
+        }
+
+        $alliance = Alliance::find($user->alliance_id);
+        if ($alliance === null || !$this->allianceService->isBotAlliance($alliance)) {
+            return;
+        }
+
+        $member = $this->allianceService->getAllianceMember((int) $alliance->id, (int) $user->id);
+        if ($member === null || !$member->hasPermission(AllianceRank::PERMISSION_EDIT_APPLICATIONS)) {
+            return;
+        }
+
+        foreach ($this->allianceService->getPendingApplications((int) $alliance->id) as $application) {
+            $applicant = User::find($application->user_id);
+            if ($applicant === null) {
+                continue;
+            }
+
+            $gateReason = $this->allianceService->botAllianceJoinGateReason($applicant, $alliance);
+
+            try {
+                if ($gateReason === null) {
+                    $this->allianceService->acceptApplication((int) $application->id, (int) $user->id);
+                } else {
+                    $this->allianceService->rejectApplication((int) $application->id, (int) $user->id);
+                }
+            } catch (Exception $e) {
+                Log::error('Bot application review failed', [
+                    'bot_user_id' => $user->id,
+                    'application_id' => $application->id,
+                    'error' => $e->getMessage(),
+                ]);
+            }
+        }
+    }
+
+    /**
+     * Whether the account shares an active war enemy with the alliance
+     * without itself being at war with any member.
+     */
+    private function sharesWarEnemyWith(int $userId, Alliance $alliance): bool
+    {
+        $memberIds = AllianceMember::query()
+            ->where('alliance_id', $alliance->id)
+            ->pluck('user_id')
+            ->map(fn (int|string $id): int => (int) $id)
+            ->all();
+
+        if ($this->diplomacyService->atWarWithAnyOf($userId, $memberIds)) {
+            return false;
+        }
+
+        $ownEnemies = $this->diplomacyService->warPartnersOfUserIds([$userId]);
+        $groupEnemies = $this->diplomacyService->warPartnersOfUserIds($memberIds);
+
+        return count(array_intersect($ownEnemies, $groupEnemies)) > 0;
     }
 
     /**

@@ -99,8 +99,17 @@ class AllianceController extends OGameController
             return redirect()->route('alliance.index')->with('error', __('t_ingame.alliance.msg_closed'));
         }
 
+        // Bot-founded alliances (fork-original) auto-gate applicants; surface
+        // the reason on the form itself so the player sees it up front.
+        $isBotAlliance = $allianceService->isBotAlliance($alliance);
+        $botGateReason = $isBotAlliance
+            ? $allianceService->botAllianceJoinGateReason($player->getUser(), $alliance)
+            : null;
+
         return view('ingame.alliance.apply')->with([
             'alliance' => $alliance,
+            'isBotAlliance' => $isBotAlliance,
+            'botGateReason' => $botGateReason,
         ]);
     }
 

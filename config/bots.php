@@ -364,6 +364,14 @@ return [
         // gets founded — stops two freshly spawned midgets from teaming up.
         'min_found_score' => 5000,
 
+        // Hard ceiling on alliance membership for bot-founded alliances
+        // (vanilla alliance size); enforced on applications, invitation
+        // acceptance, and the invite pass.
+        'max_members' => 16,
+
+        // Maximum pending invitations a bot alliance keeps out at any time.
+        'max_invites' => 12,
+
         // Word lists for the alliance name generator; names are built as
         // "Prefix Suffix" (e.g. "Void Nebula"). Keep the words short:
         // alliance names cap at 30 characters, and the rank family reuses

@@ -35,6 +35,17 @@
                                 <h3 class="header">{{ __('t_ingame.alliance.apply_heading') }} [{{ $alliance->alliance_tag }}] {{ $alliance->alliance_name }}</h3>
 
                                 <div class="content">
+                                    @if($isBotAlliance)
+                                        @if($botGateReason !== null)
+                                            <div class="alert alert-danger">
+                                                {{ $botGateReason }}
+                                            </div>
+                                        @else
+                                            <div class="alert alert-info">
+                                                {{ __('t_ingame.alliance.bot_alliance_note') }}
+                                            </div>
+                                        @endif
+                                    @endif
                                     <form id="applicationForm" method="POST" action="{{ route('alliance.apply') }}">
                                         @csrf
                                         <input type="hidden" name="alliance_id" value="{{ $alliance->id }}">

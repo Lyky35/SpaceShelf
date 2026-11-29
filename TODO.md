@@ -356,23 +356,28 @@ remaining member (rank stripped, mirroring `passOnAlliance`, minus its
 right-hand gate since this is housekeeping) or disbands when alone.
 8 tests in `BotAllianceFoundingTest`.
 
-#### D-8. Join gates + application auto-review (bot alliances only)
-Needs: player applies to bot alliance only if not at war with any member,
-points ≤ founder, members < 16; bots invite ≤ 12 same-enemy targets.
-Impl:
-- [ ] `applyToAlliance`: when founder has role `bot` → enforce the 3
-      gates with distinct i18n reasons (add `is_bot_alliance` context to
-      the apply form so the player sees the reason up front).
-- [ ] `inviteToAlliance` from the bot:diplomacy pass — war-partner
-      overlap targets, cap 12 pending invites, 16-member ceiling
-      (`bots.alliance.max_invites/max_members`).
-- [ ] bot founders/officers review pending applications each heartbeat:
-      run the 3 gates → `acceptApplication`/`rejectApplication`
-      (`AllianceApplicationAccepted/Rejected` messages already exist).
-- [ ] bot invitees auto-accept next heartbeat if still at war with the
-      group's enemy.
-Tests: each gate blocks/permits; auto-review accepts qualifying player
-application end-to-end via laravel_test.
+#### D-8. Join gates + application auto-review (bot alliances only) — DONE (2026-11-29)
+Shipped: `bots.alliance.max_members` (16) + `max_invites` (12) config;
+`AllianceService::isBotAlliance()` (founder has the `bot` role) and
+`botAllianceJoinGateReason()` (no active war with any member /
+general score ≤ founder's / free spots) with i18n reasons
+`err_gate_full|war|score`; `applyToAlliance` enforces the gates for bot
+alliances only (human alliances untouched), and the apply form now
+shows the reason up front (`isBotAlliance` + `botGateReason` passed to
+`apply.blade.php`, plus a requirements note). `acceptApplication`/
+`rejectApplication` now send `AllianceApplicationAccepted/Rejected`
+game messages (registered in `GameMessageFactory` + `t_messages`).
+`DiplomacyService::warPartnersOfUserIds()/atWarWithAnyOf()` graph
+helpers. `BotAllianceService`: every bot:diplomacy pass also invites
+shared-enemy targets for ALL bot alliances (two war-graph hops, pending
+cap 12, member cap 16, never re-invite, enemies excluded);
+`runHeartbeatDuties(Bot)` runs from `BotHeartbeatJob` per heartbeat —
+bot invitees auto-accept bot-alliance invites while the shared war
+enemy still holds (and they are not at war with members), and
+founders/officers with edit_applications auto-review pending
+applications through the same 3 gates. `respondToInvitation` enforces
+the member cap for bot alliances. 12 tests in
+`BotAllianceJoinGatesTest`.
 
 #### D-9. Bot alliance leaving rule
 Needs: "not founder and not top-6 by score → 10 % chance to leave every

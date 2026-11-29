@@ -6,7 +6,10 @@ use Exception;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Facades\DB;
 use Log;
+use OGame\GameMessages\Abstracts\GameMessage;
+use OGame\GameMessages\AllianceApplicationAccepted;
 use OGame\GameMessages\AllianceApplicationReceived;
+use OGame\GameMessages\AllianceApplicationRejected;
 use OGame\GameMessages\AllianceBroadcast;
 use OGame\GameMessages\AllianceInviteReceived;
 use OGame\GameMessages\AllianceInviteResponded;
@@ -15,6 +18,7 @@ use OGame\Models\AllianceApplication;
 use OGame\Models\AllianceInvitation;
 use OGame\Models\AllianceMember;
 use OGame\Models\AllianceRank;
+use OGame\Models\Highscore;
 use OGame\Models\User;
 
 /**
@@ -200,6 +204,14 @@ class AllianceService
             throw new Exception('Alliance is not accepting applications');
         }
 
+        // Bot-founded alliances (fork-original) auto-gate applicants up front.
+        if ($this->isBotAlliance($alliance)) {
+            $gateReason = $this->botAllianceJoinGateReason($user, $alliance);
+            if ($gateReason !== null) {
+                throw new Exception($gateReason);
+            }
+        }
+
         // Check if user already has an application (any status)
         $existingApplication = AllianceApplication::where('alliance_id', $allianceId)
             ->where('user_id', $userId)
@@ -296,6 +308,8 @@ class AllianceService
             DB::rollBack();
             throw $e;
         }
+
+        $this->notifyApplicationVerdict($application->alliance_id, $applicant, AllianceApplicationAccepted::class);
     }
 
     /**
@@ -432,6 +446,12 @@ class AllianceService
             throw new Exception('This alliance no longer exists');
         }
 
+        // Bot-founded alliances enforce the membership ceiling on join too.
+        if ($this->isBotAlliance($alliance)
+            && $this->getAllianceMembers($alliance->id)->count() >= (int) config('bots.alliance.max_members', 16)) {
+            throw new Exception(__('t_ingame.alliance.err_gate_full'));
+        }
+
         DB::beginTransaction();
         try {
             $invitation->accept();
@@ -538,6 +558,95 @@ class AllianceService
         // Reject the application
         $application->reject();
         $application->save();
+
+        $this->notifyApplicationVerdict(
+            $application->alliance_id,
+            User::find($application->user_id),
+            AllianceApplicationRejected::class
+        );
+    }
+
+    /**
+     * Whether this alliance is bot-founded (fork-original bot alliances).
+     * Retirement hand-offs keep the founder a bot, so the founder's role is
+     * the stable marker for "bot-run alliance".
+     */
+    public function isBotAlliance(Alliance $alliance): bool
+    {
+        $founder = User::find($alliance->founder_user_id);
+
+        return $founder !== null && $founder->hasRole('bot');
+    }
+
+    /**
+     * Join gates for bot-founded alliances (fork-original, best-effort —
+     * NOT documented upstream): no war with any member, score at or below
+     * the alliance leader's, and free membership spots.
+     *
+     * @param User $applicant
+     * @param Alliance $alliance
+     * @return string|null i18n reason the application is blocked, null when it passes
+     */
+    public function botAllianceJoinGateReason(User $applicant, Alliance $alliance): string|null
+    {
+        $members = $this->getAllianceMembers($alliance->id);
+
+        if ($members->count() >= (int) config('bots.alliance.max_members', 16)) {
+            return __('t_ingame.alliance.err_gate_full');
+        }
+
+        $memberIds = $members->pluck('user_id')->map(fn (int|string $id): int => (int) $id)->all();
+
+        if (resolve(DiplomacyService::class)->atWarWithAnyOf((int) $applicant->id, $memberIds)) {
+            return __('t_ingame.alliance.err_gate_war');
+        }
+
+        $applicantScore = (int) Highscore::query()->where('player_id', $applicant->id)->value('general');
+        $founderScore = (int) Highscore::query()->where('player_id', $alliance->founder_user_id)->value('general');
+
+        if ($applicantScore > $founderScore) {
+            return __('t_ingame.alliance.err_gate_score');
+        }
+
+        return null;
+    }
+
+    /**
+     * Tell an applicant how their application was decided (best-effort).
+     *
+     * @param int $allianceId
+     * @param User|null $applicant
+     * @param class-string<GameMessage> $messageClass
+     */
+    private function notifyApplicationVerdict(int $allianceId, User|null $applicant, string $messageClass): void
+    {
+        if ($applicant === null) {
+            return;
+        }
+
+        try {
+            $alliance = Alliance::find($allianceId);
+            if ($alliance === null) {
+                return;
+            }
+
+            $applicantPlayerService = resolve(PlayerService::class, ['player_id' => $applicant->id]);
+
+            $this->messageService->sendSystemMessageToPlayer(
+                $applicantPlayerService,
+                $messageClass,
+                [
+                    'alliance_name' => $alliance->alliance_name,
+                    'alliance_tag' => $alliance->alliance_tag,
+                ]
+            );
+        } catch (Exception $e) {
+            Log::error('Failed to send alliance application verdict message', [
+                'alliance_id' => $allianceId,
+                'applicant_id' => $applicant->id,
+                'error' => $e->getMessage(),
+            ]);
+        }
     }
 
     /**

@@ -413,6 +413,20 @@ Application message:
     ],
 
     // ------------------------
+    // Alliance Application Verdicts
+    'alliance_application_accepted' => [
+        'from' => 'Alliance Management',
+        'subject' => 'Alliance application accepted',
+        'body' => 'Your application has been accepted. You are now a member of :alliance_name [[:alliance_tag]].',
+    ],
+
+    'alliance_application_rejected' => [
+        'from' => 'Alliance Management',
+        'subject' => 'Alliance application rejected',
+        'body' => 'Your application to :alliance_name [[:alliance_tag]] has been rejected.',
+    ],
+
+    // ------------------------
     // Alliance Invitation (fork-original, best-effort: mirrors reported
     // vanilla alliance invites, NOT documented upstream)
     'alliance_invite_received' => [
