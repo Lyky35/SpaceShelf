@@ -796,6 +796,7 @@ return [
         'perm_right_hand'               => 'Right hand',
         'perm_right_hand_long'          => '`Right Hand` (necessary to transfer founder rank)',
         'perm_manage_classes'           => 'Manage alliance class',
+        'perm_invite'                     => 'Invite members',
 
         // Management – texts section
         'manage_texts'                  => 'Manage texts',
@@ -937,6 +938,14 @@ return [
         // Controller / AJAX success & error messages
         'msg_already_in'                => 'You are already in an alliance',
         'msg_not_in_alliance'           => 'You are not in an alliance',
+        'invites_title'                   => 'Alliance invitations',
+        'invite_received_from'            => 'You have been invited to join :alliance [:tag] by :inviter.',
+        'invite_placeholder'              => 'Player name',
+        'invite_btn'                      => 'Send invitation',
+        'msg_invite_sent'                 => 'Invitation sent to :username.',
+        'msg_invite_player_not_found'     => 'Player not found.',
+        'msg_invite_accepted'             => 'You have joined the alliance.',
+        'msg_invite_declined'             => 'You have declined the alliance invitation.',
         'msg_not_found'                 => 'Alliance not found',
         'msg_id_required'               => 'Alliance ID is required',
         'msg_closed'                    => 'This alliance is closed for applications',

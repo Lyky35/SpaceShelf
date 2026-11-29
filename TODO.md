@@ -315,24 +315,23 @@ New `resources/lang/en/t_acs.php` with the 9 `t_acs.error_*` keys that
 `FleetUnionService`/`FleetController` referenced raw. 11 tests in
 `FleetDispatchAllianceBlockTest` + `GalaxyAllianceMissionLinksTest`.
 
-#### D-6. Alliance invitation system (player + bot usable)
-Needs: bots "send offers to join"; vanilla officer invites; currently
-apply-only, no invite anything.
-Impl:
-- [ ] migration `..._create_alliance_invitations_table.php`: alliance_id,
-      user_id, invited_by_user_id, status (0 pending/1 accepted/2
-      declined), timestamps.
-- [ ] `AllianceRank::PERMISSION_INVITE_USERS='invite_users'` + bitmask
-      **1024** (unused bit) in `convertBitmaskToPermissions`; add to
-      ranks tab UI list.
-- [ ] `AllianceService::inviteToAlliance` (perm gate, alliance-less +
-      cooldown checks, dedupe pending) / `respondToInvitation(accept)`
-      reusing accept-membership code path; `AllianceInviteReceived` +
-      `AllianceInviteResponded` game messages.
-- [ ] UI: pending-invite banner in alliance overview tab for invited
-      players (Accept/Decline) + invite input in members tab
-      (perm-gated); route `POST /alliance/invite`.
-Tests: invite → accept joins with newcomer rank; perm denial; decline.
+#### D-6. Alliance invitation system (player + bot usable) — DONE (2026-11-29)
+Shipped: migration `2026_11_29_000002_create_alliance_invitations_table`
+(+ `AllianceInvitation` model, status 0 pending/1 accepted/2 declined,
+unique per alliance+user), `AllianceRank::PERMISSION_INVITE_USERS` on
+bitmask **1024** (map + ranks-tab column in `management.blade.php`,
+header icon reuses the circular-msg gif as placeholder),
+`AllianceService::inviteToAlliance` (perm gate, alliance-less +
+leave-cooldown checks, pending dedupe, `AllianceInviteReceived` message)
+and `respondToInvitation` (accept = application-acceptance membership
+path with newcomer rank + clears other pending invites; decline marks +
+`AllianceInviteResponded` to the inviter), `getPendingInvitationsForUser`.
+Routes `POST /alliance/invite` + `POST /alliance/invite/respond`;
+native-form invite input under the member list (perm-gated) and a
+pending-invites banner — placed on the alliance **index shell** instead
+of the overview tab, since alliance-less invitees have no overview tab.
+`AllianceInviteReceived`/`AllianceInviteResponded` registered in
+`GameMessageFactory` + `t_messages`. 10 tests in `AllianceInviteTest`.
 
 #### D-7. Bot alliance founding, names, rank ladder
 Needs: bots sharing a war enemy found an alliance with themed identity.

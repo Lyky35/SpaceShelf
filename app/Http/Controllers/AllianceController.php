@@ -9,6 +9,7 @@ use Illuminate\Http\Request;
 use Illuminate\View\View;
 use Log;
 use OGame\Models\AllianceRank;
+use OGame\Models\User;
 use OGame\Services\AllianceService;
 use OGame\Services\HighscoreService;
 use OGame\Services\PlayerService;
@@ -35,6 +36,7 @@ class AllianceController extends OGameController
         $members = collect();
         $ranks = collect();
         $applications = collect();
+        $pendingInvites = collect();
         $targetAllianceId = null;
 
         // Check if applying to a specific alliance
@@ -53,6 +55,9 @@ class AllianceController extends OGameController
             if ($member && $member->hasPermission(AllianceRank::PERMISSION_SEE_APPLICATIONS)) {
                 $applications = $allianceService->getPendingApplications($userAllianceId);
             }
+        } else {
+            // Alliance-less players see pending invitations as a banner
+            $pendingInvites = $allianceService->getPendingInvitationsForUser($userId);
         }
 
         return view('ingame.alliance.index')->with([
@@ -61,6 +66,7 @@ class AllianceController extends OGameController
             'members' => $members,
             'ranks' => $ranks,
             'applications' => $applications,
+            'pendingInvites' => $pendingInvites,
             'targetAllianceId' => $targetAllianceId,
         ]);
     }
@@ -1180,5 +1186,69 @@ class AllianceController extends OGameController
             'allianceRank' => $allianceRank > 0 ? $allianceRank : null,
             'canApply' => $canApply,
         ]);
+    }
+
+    /**
+     * Send an alliance invitation to a player (POST /alliance/invite).
+     *
+     * @param Request $request
+     * @param AllianceService $allianceService
+     * @param PlayerService $player
+     * @return RedirectResponse
+     */
+    public function inviteAction(Request $request, AllianceService $allianceService, PlayerService $player): RedirectResponse
+    {
+        $validated = $request->validate([
+            'username' => 'required|string|max:255',
+        ]);
+
+        $userAllianceId = $player->getUser()->alliance_id;
+        if ($userAllianceId === null) {
+            return redirect()->route('alliance.index')->withErrors(['error' => __('t_ingame.alliance.msg_not_in_alliance')]);
+        }
+
+        $target = User::where('username', trim($validated['username']))->first();
+        if ($target === null) {
+            return redirect()->route('alliance.index')->withErrors(['error' => __('t_ingame.alliance.msg_invite_player_not_found')]);
+        }
+
+        try {
+            $allianceService->inviteToAlliance($player->getId(), $userAllianceId, $target->id);
+
+            return redirect()->route('alliance.index')
+                ->with('success', __('t_ingame.alliance.msg_invite_sent', ['username' => $target->username]));
+        } catch (Exception $e) {
+            return redirect()->route('alliance.index')->withErrors(['error' => $e->getMessage()]);
+        }
+    }
+
+    /**
+     * Accept or decline an alliance invitation (POST /alliance/invite/respond).
+     *
+     * @param Request $request
+     * @param AllianceService $allianceService
+     * @param PlayerService $player
+     * @return RedirectResponse
+     */
+    public function respondInviteAction(Request $request, AllianceService $allianceService, PlayerService $player): RedirectResponse
+    {
+        $validated = $request->validate([
+            'invitation_id' => 'required|integer|exists:alliance_invitations,id',
+            'action' => 'required|string|in:accept,decline',
+        ]);
+
+        $accept = $validated['action'] === 'accept';
+
+        try {
+            $allianceService->respondToInvitation((int)$validated['invitation_id'], $player->getId(), $accept);
+
+            $message = $accept
+                ? __('t_ingame.alliance.msg_invite_accepted')
+                : __('t_ingame.alliance.msg_invite_declined');
+
+            return redirect()->route('alliance.index')->with('success', $message);
+        } catch (Exception $e) {
+            return redirect()->route('alliance.index')->withErrors(['error' => $e->getMessage()]);
+        }
     }
 }

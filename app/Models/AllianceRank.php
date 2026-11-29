@@ -59,6 +59,7 @@ class AllianceRank extends Model
     public const PERMISSION_MANAGE_ALLY = 'manage_ally';
     public const PERMISSION_RIGHT_HAND = 'right_hand';
     public const PERMISSION_MANAGE_CLASSES = 'manage_classes';
+    public const PERMISSION_INVITE_USERS = 'invite_users';
 
     /**
      * Get the alliance this rank belongs to.

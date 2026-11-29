@@ -178,6 +178,14 @@
             </tfoot>
             @endif
         </table>
+        @if($member->hasPermission(\OGame\Models\AllianceRank::PERMISSION_INVITE_USERS))
+            <div class="h10"></div>
+            <form method="post" action="{{ route('alliance.invite') }}" id="form_allianceInvite" autocomplete="off" style="padding: 0 10px;">
+                @csrf
+                <input type="text" class="textInput" id="inviteUsername" name="username" size="30" maxlength="255" placeholder="{{ __('t_ingame.alliance.invite_placeholder') }}">
+                <button type="submit" class="action btn_blue">{{ __('t_ingame.alliance.invite_btn') }}</button>
+            </form>
+        @endif
         <div class="h10"></div>
     </div>
     <div class="footer"></div>

@@ -413,6 +413,23 @@ Application message:
     ],
 
     // ------------------------
+    // Alliance Invitation (fork-original, best-effort: mirrors reported
+    // vanilla alliance invites, NOT documented upstream)
+    'alliance_invite_received' => [
+        'from' => 'Alliance Management',
+        'subject' => 'Alliance invitation',
+        'body' => ':inviter_name has invited you to join the alliance :alliance_name.
+
+Open the alliance page to accept or decline the invitation.',
+    ],
+
+    'alliance_invite_responded' => [
+        'from' => 'Alliance Management',
+        'subject' => 'Alliance invitation response',
+        'body' => ':player_name has :response your alliance invitation.',
+    ],
+
+    // ------------------------
     // Diplomacy (fork-original, best-effort)
     'war_declared' => [
         'from' => 'Diplomacy',

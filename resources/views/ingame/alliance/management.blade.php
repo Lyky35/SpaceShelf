@@ -52,6 +52,9 @@
                         <th class="border_left">
                             <img src="/img/alliance/9bdc920c9196e6487193ceb15c9638.png" title="{{ __('t_ingame.alliance.perm_manage_classes') }}">
                         </th>
+                        <th class="border_left">
+                            <img src="/img/alliance/e7609dc4601cd9e7bb85c3cbac1ba6.gif" title="{{ __('t_ingame.alliance.perm_invite') }}">
+                        </th>
                     </tr>
 
                     {{-- Founder Rank (always all permissions, disabled) --}}
@@ -63,7 +66,7 @@
                         @foreach([
                             'see_applications', 'edit_applications', 'see_members', 'kick_user',
                             'see_member_online_status', 'send_circular_msg', 'delete_ally',
-                            'manage_ally', 'right_hand', 'manage_classes'
+                            'manage_ally', 'right_hand', 'manage_classes', 'invite_users'
                         ] as $permission)
                             <td class="check border_left">
                                 <input type="checkbox" checked disabled>
@@ -80,7 +83,7 @@
                         @foreach([
                             'see_applications', 'edit_applications', 'see_members', 'kick_user',
                             'see_member_online_status', 'send_circular_msg', 'delete_ally',
-                            'manage_ally', 'right_hand', 'manage_classes'
+                            'manage_ally', 'right_hand', 'manage_classes', 'invite_users'
                         ] as $permission)
                             <td class="check border_left">
                                 <input type="checkbox" disabled>
@@ -117,6 +120,7 @@
                                     ['name' => 'manage_ally', 'value' => 128],
                                     ['name' => 'right_hand', 'value' => 256],
                                     ['name' => 'manage_classes', 'value' => 2048],
+                                    ['name' => 'invite_users', 'value' => 1024],
                                 ];
                             @endphp
                             @foreach($permissions as $permission)
@@ -134,14 +138,14 @@
                     @endforeach
 
                     <tr>
-                        <td colspan="12" class="no_bg">
+                        <td colspan="13" class="no_bg">
                             @if($member && $member->hasPermission(\OGame\Models\AllianceRank::PERMISSION_MANAGE_ALLY))
                                 <a class="editRank action btn_blue float_right" href="javascript:void(0);">{{ __('t_ingame.alliance.save_btn') }}</a>
                             @endif
                         </td>
                     </tr>
                     <tr>
-                        <td colspan="12">{!! __('t_ingame.alliance.rights_warning_html') !!}</td>
+                        <td colspan="13">{!! __('t_ingame.alliance.rights_warning_html') !!}</td>
                     </tr>
                 </tbody>
             </table>

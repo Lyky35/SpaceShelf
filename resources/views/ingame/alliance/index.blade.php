@@ -22,6 +22,50 @@
                             <img alt="" src="/img/icons/3e567d6f16d040326c7a0ea29a4f41.gif" height="22" width="22">
                         </a>
                     </div>
+                    @if(session('success'))
+                        <div class="alert alert-success" style="margin: 10px 0;">{{ session('success') }}</div>
+                    @endif
+                    @if($errors->any())
+                        <div class="alert alert-error" style="margin: 10px 0;">{{ $errors->first() }}</div>
+                    @endif
+                    @if($pendingInvites->isNotEmpty())
+                        <div class="section">
+                            <h3><span>{{ __('t_ingame.alliance.invites_title') }}</span></h3>
+                            <div class="sectioncontent" style="display: block;">
+                                <div class="contentz">
+                                    <table class="members zebra bborder">
+                                        <tbody>
+                                        @foreach($pendingInvites as $invite)
+                                            <tr class="{{ $loop->iteration % 2 == 0 ? 'alt' : '' }}">
+                                                <td class="desc">
+                                                    <span>{{ __('t_ingame.alliance.invite_received_from', [
+                                                        'alliance' => $invite->alliance->alliance_name ?? '???',
+                                                        'tag' => $invite->alliance->alliance_tag ?? '???',
+                                                        'inviter' => $invite->invitedBy->username ?? '???',
+                                                    ]) }}</span>
+                                                </td>
+                                                <td class="func">
+                                                    <form method="post" action="{{ route('alliance.invite.respond') }}" style="display: inline;">
+                                                        @csrf
+                                                        <input type="hidden" name="invitation_id" value="{{ $invite->id }}">
+                                                        <input type="hidden" name="action" value="accept">
+                                                        <button type="submit" class="action btn_blue">{{ __('t_ingame.alliance.accept_btn') }}</button>
+                                                    </form>
+                                                    <form method="post" action="{{ route('alliance.invite.respond') }}" style="display: inline;">
+                                                        @csrf
+                                                        <input type="hidden" name="invitation_id" value="{{ $invite->id }}">
+                                                        <input type="hidden" name="action" value="decline">
+                                                        <button type="submit" class="action btn_blue">{{ __('t_ingame.alliance.deny_btn') }}</button>
+                                                    </form>
+                                                </td>
+                                            </tr>
+                                        @endforeach
+                                        </tbody>
+                                    </table>
+                                </div>
+                            </div>
+                        </div>
+                    @endif
                     <div class="c-left "></div>
                     <div class="c-right "></div>
                     <div id="tabs">

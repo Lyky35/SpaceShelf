@@ -8,8 +8,11 @@ use Illuminate\Support\Facades\DB;
 use Log;
 use OGame\GameMessages\AllianceApplicationReceived;
 use OGame\GameMessages\AllianceBroadcast;
+use OGame\GameMessages\AllianceInviteReceived;
+use OGame\GameMessages\AllianceInviteResponded;
 use OGame\Models\Alliance;
 use OGame\Models\AllianceApplication;
+use OGame\Models\AllianceInvitation;
 use OGame\Models\AllianceMember;
 use OGame\Models\AllianceRank;
 use OGame\Models\User;
@@ -293,6 +296,225 @@ class AllianceService
             DB::rollBack();
             throw $e;
         }
+    }
+
+    /**
+     * Invite an alliance-less player to join the alliance (fork-original,
+     * best-effort: mirrors reported vanilla invite behavior).
+     *
+     * @param int $invitingUserId The alliance member sending the invite
+     * @param int $allianceId The alliance to invite into
+     * @param int $targetUserId The invited user
+     * @return AllianceInvitation
+     * @throws Exception
+     */
+    public function inviteToAlliance(int $invitingUserId, int $allianceId, int $targetUserId): AllianceInvitation
+    {
+        // Verify the inviting user has permission to invite
+        $member = $this->getAllianceMember($allianceId, $invitingUserId);
+        if (!$member || !$member->hasPermission(AllianceRank::PERMISSION_INVITE_USERS)) {
+            throw new Exception('You do not have permission to invite players');
+        }
+
+        $alliance = Alliance::findOrFail($allianceId);
+        $target = User::findOrFail($targetUserId);
+
+        if ($target->id === $invitingUserId) {
+            throw new Exception('You cannot invite yourself');
+        }
+
+        // Target must not already be in an alliance
+        if ($target->alliance_id !== null) {
+            throw new Exception('Player is already in an alliance');
+        }
+
+        // Target must respect the leave-alliance cooldown (same rule as applications)
+        if ($target->alliance_left_at !== null) {
+            $cooldownDays = $this->settingsService->allianceCooldownDays();
+            $cooldownEnd = $target->alliance_left_at->addDays($cooldownDays);
+            if (now()->isBefore($cooldownEnd)) {
+                throw new Exception('This player recently left an alliance and cannot join a new one yet');
+            }
+        }
+
+        // Dedupe: pending invites block; old answered invites are replaced
+        $existing = AllianceInvitation::where('alliance_id', $allianceId)
+            ->where('user_id', $target->id)
+            ->first();
+
+        if ($existing) {
+            if ($existing->status === AllianceInvitation::STATUS_PENDING) {
+                throw new Exception('This player already has a pending invitation');
+            }
+            $existing->delete();
+        }
+
+        $invitation = AllianceInvitation::create([
+            'alliance_id' => $allianceId,
+            'user_id' => $target->id,
+            'invited_by_user_id' => $invitingUserId,
+            'status' => AllianceInvitation::STATUS_PENDING,
+        ]);
+
+        // Notify the invited player
+        try {
+            $inviter = User::findOrFail($invitingUserId);
+            $targetPlayerService = resolve(PlayerService::class, ['player_id' => $target->id]);
+
+            $this->messageService->sendSystemMessageToPlayer(
+                $targetPlayerService,
+                AllianceInviteReceived::class,
+                [
+                    'alliance_name' => $alliance->alliance_name,
+                    'inviter_name' => $inviter->username,
+                ]
+            );
+        } catch (Exception $e) {
+            Log::error('Failed to send alliance invitation notification', [
+                'alliance_id' => $allianceId,
+                'invited_user_id' => $target->id,
+                'error' => $e->getMessage(),
+            ]);
+        }
+
+        return $invitation;
+    }
+
+    /**
+     * Respond to a pending alliance invitation. Accepting reuses the
+     * application-acceptance membership path (newcomer rank + cooldown clear).
+     *
+     * @param int $invitationId
+     * @param int $userId The invited user responding
+     * @param bool $accept True to accept, false to decline
+     * @return void
+     * @throws Exception
+     */
+    public function respondToInvitation(int $invitationId, int $userId, bool $accept): void
+    {
+        $invitation = AllianceInvitation::findOrFail($invitationId);
+
+        if ($invitation->user_id !== $userId) {
+            throw new Exception('This invitation does not belong to you');
+        }
+
+        if (!$invitation->isPending()) {
+            throw new Exception('This invitation is no longer pending');
+        }
+
+        $inviter = User::find($invitation->invited_by_user_id);
+
+        if (!$accept) {
+            $invitation->decline();
+            $invitation->save();
+
+            $this->notifyInvitationResponder($inviter, $userId, 'declined');
+
+            return;
+        }
+
+        $user = User::findOrFail($userId);
+        if ($user->alliance_id !== null) {
+            throw new Exception('You are already in an alliance');
+        }
+
+        // Re-check the leave-alliance cooldown at accept time
+        if ($user->alliance_left_at !== null) {
+            $cooldownDays = $this->settingsService->allianceCooldownDays();
+            $cooldownEnd = $user->alliance_left_at->addDays($cooldownDays);
+            if (now()->isBefore($cooldownEnd)) {
+                throw new Exception('You recently left an alliance and cannot join a new one yet');
+            }
+        }
+
+        $alliance = Alliance::find($invitation->alliance_id);
+        if ($alliance === null) {
+            throw new Exception('This alliance no longer exists');
+        }
+
+        DB::beginTransaction();
+        try {
+            $invitation->accept();
+            $invitation->save();
+
+            // Join with the newcomer rank (lowest rank), matching acceptApplication
+            $newcomerRank = AllianceRank::where('alliance_id', $alliance->id)
+                ->orderBy('sort_order', 'desc')
+                ->first();
+
+            AllianceMember::create([
+                'alliance_id' => $alliance->id,
+                'user_id' => $userId,
+                'rank_id' => $newcomerRank?->id,
+                'joined_at' => now(),
+            ]);
+
+            $user->alliance_id = $alliance->id;
+            $user->alliance_left_at = null;
+            $user->save();
+
+            // Pending invitations from other alliances are moot now
+            AllianceInvitation::where('user_id', $userId)
+                ->where('status', AllianceInvitation::STATUS_PENDING)
+                ->where('id', '!=', $invitation->id)
+                ->delete();
+
+            DB::commit();
+        } catch (Exception $e) {
+            DB::rollBack();
+            throw $e;
+        }
+
+        $this->notifyInvitationResponder($inviter, $userId, 'accepted');
+    }
+
+    /**
+     * Tell the inviter how their invite was received (best-effort).
+     *
+     * @param User|null $inviter
+     * @param int $invitedUserId
+     * @param string $response
+     * @return void
+     */
+    private function notifyInvitationResponder(User|null $inviter, int $invitedUserId, string $response): void
+    {
+        if ($inviter === null) {
+            return;
+        }
+
+        try {
+            $inviterPlayerService = resolve(PlayerService::class, ['player_id' => $inviter->id]);
+            $invitedUser = User::find($invitedUserId);
+
+            $this->messageService->sendSystemMessageToPlayer(
+                $inviterPlayerService,
+                AllianceInviteResponded::class,
+                [
+                    'player_name' => $invitedUser->username ?? 'Unknown',
+                    'response' => $response,
+                ]
+            );
+        } catch (Exception $e) {
+            Log::error('Failed to send alliance invitation response notification', [
+                'inviter_id' => $inviter->id,
+                'invited_user_id' => $invitedUserId,
+                'error' => $e->getMessage(),
+            ]);
+        }
+    }
+
+    /**
+     * Get all pending invitations for a user.
+     *
+     * @param int $userId
+     * @return Collection<int, AllianceInvitation>
+     */
+    public function getPendingInvitationsForUser(int $userId): Collection
+    {
+        return AllianceInvitation::with(['alliance', 'invitedBy'])
+            ->where('user_id', $userId)
+            ->where('status', AllianceInvitation::STATUS_PENDING)->latest()
+            ->get();
     }
 
     /**
@@ -587,6 +809,7 @@ class AllianceService
             64 => AllianceRank::PERMISSION_DELETE_ALLY,
             128 => AllianceRank::PERMISSION_MANAGE_ALLY,
             256 => AllianceRank::PERMISSION_RIGHT_HAND,
+            1024 => AllianceRank::PERMISSION_INVITE_USERS,
             2048 => AllianceRank::PERMISSION_MANAGE_CLASSES,
         ];
 

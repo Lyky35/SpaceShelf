@@ -8,6 +8,8 @@ use OGame\GameMessages\AcsDefendArrivalHost;
 use OGame\GameMessages\AcsDefendArrivalSender;
 use OGame\GameMessages\AllianceApplicationReceived;
 use OGame\GameMessages\AllianceBroadcast;
+use OGame\GameMessages\AllianceInviteReceived;
+use OGame\GameMessages\AllianceInviteResponded;
 use OGame\GameMessages\BattleReport;
 use OGame\GameMessages\BuddyRemoved;
 use OGame\GameMessages\BuddyRequestAccepted;
@@ -107,6 +109,8 @@ class GameMessageFactory
         // Alliance messages
         'alliance_broadcast' => AllianceBroadcast::class,
         'alliance_application_received' => AllianceApplicationReceived::class,
+        'alliance_invite_received' => AllianceInviteReceived::class,
+        'alliance_invite_responded' => AllianceInviteResponded::class,
 
         // Fleet union messages
         'fleet_union_invite' => FleetUnionInvite::class,
