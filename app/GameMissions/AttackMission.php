@@ -22,6 +22,7 @@ use OGame\Models\FleetMission;
 use OGame\Models\Planet\Coordinate;
 use OGame\Models\Resources;
 use OGame\Services\CharacterClassService;
+use OGame\Services\ChatService;
 use OGame\Services\CombatStatsService;
 use OGame\Services\DebrisFieldService;
 use OGame\Services\DiplomacyService;
@@ -485,6 +486,12 @@ class AttackMission extends GameMission
         if ($defenderPlanet->isPlanet() && !$defenderPlanet->hasMoon() && $battleResult->moonCreated) {
             $debrisAmount = (int)$battleResult->debris->sum();
             $this->planetServiceFactory->createMoonForPlanet($defenderPlanet, $debrisAmount, $battleResult->moonChance);
+
+            // Shout the moon birth into the public universe chat (fork-original).
+            resolve(ChatService::class)->announceMoonCreation(
+                $defenderPlanet->getPlanetCoordinates()->asString(),
+                $battleResult->moonChance
+            );
         }
 
         // Check if attacker fleet was destroyed in first round

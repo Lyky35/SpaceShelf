@@ -37,6 +37,7 @@ use OGame\Models\Planet\Coordinate;
 use OGame\Models\Resources;
 use OGame\Models\User;
 use OGame\Services\CharacterClassService;
+use OGame\Services\ChatService;
 use OGame\Services\CombatStatsService;
 use OGame\Services\DarkMatterService;
 use OGame\Services\DebrisFieldService;
@@ -271,6 +272,12 @@ class ExpeditionMission extends GameMission
         // Send a message to the player with the failure outcome.
         $message_variation_id = ExpeditionFailed::getRandomMessageVariationId();
         $this->messageService->sendSystemMessageToPlayer($player, ExpeditionFailed::class, ['message_variation_id' => $message_variation_id]);
+
+        // Variation 9 is the super nova photo entry — shout the "Best Picture Of
+        // The Universe" candidate into the public universe chat (fork-original).
+        if ($message_variation_id === 9) {
+            resolve(ChatService::class)->announceExpeditionBestPicture($player->getUsername());
+        }
     }
 
     /**

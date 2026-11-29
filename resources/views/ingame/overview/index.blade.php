@@ -360,8 +360,121 @@
                         </div>
                         <div class="footer"></div>
                     </div>-->
+            {{-- Public universe chat (fork-original, best-effort, NOT documented upstream) --}}
+            <style>
+                .publicChatBox { margin-top: 10px; }
+                .publicChatMessages { max-height: 220px; overflow-y: auto; font-size: 12px; line-height: 15px; padding: 3px 5px; }
+                .publicChatEntry { padding: 2px 0; word-wrap: break-word; }
+                .publicChatSender { color: #9acf3d; font-weight: bold; }
+                .publicChatSystem .publicChatSender { color: #ff6a00; }
+                .publicChatSystem .publicChatText { color: #cccccc; }
+                .publicChatForm { display: flex; gap: 4px; padding: 4px 5px; }
+                .publicChatInput { flex: 1; }
+                .publicChatError { color: #ff6a00; font-size: 11px; padding: 0 5px 4px; }
+            </style>
+            <div class="content-box-s publicChatBox">
+                <div class="header"><h3>{{ __('t_ingame.public_chat.title') }}</h3></div>
+                <div class="content">
+                    <div id="publicChatMessages" class="publicChatMessages">
+                        @foreach ($publicChatMessages as $publicChatMessage)
+                            <div class="publicChatEntry{{ $publicChatMessage->sender_id === null ? ' publicChatSystem' : '' }}{{ $publicChatMessage->sender_id === (int) auth()->id() ? ' publicChatOwn' : '' }}">
+                                <span class="publicChatSender">{{ $publicChatMessage->sender?->username ?? ($publicChatMessage->sender_name ?? '?') }}</span>
+                                <span class="publicChatText">{{ $publicChatMessage->message }}</span>
+                            </div>
+                        @endforeach
+                    </div>
+                    <form id="publicChatForm" class="publicChatForm" autocomplete="off">
+                        <input type="text" id="publicChatInput" class="publicChatInput" maxlength="200" placeholder="{{ __('t_ingame.public_chat.placeholder') }}">
+                        <button type="submit" class="publicChatSend">{{ __('t_ingame.public_chat.send') }}</button>
+                    </form>
+                    <div id="publicChatError" class="publicChatError" style="display: none;"></div>
+                </div>
+                <div class="footer"></div>
+            </div>
+            <script type="text/javascript">
+                (function () {
+                    var chatForm = document.getElementById('publicChatForm');
+                    if (chatForm === null) {
+                        return;
+                    }
+                    var chatList = document.getElementById('publicChatMessages');
+                    var chatInput = document.getElementById('publicChatInput');
+                    var chatError = document.getElementById('publicChatError');
+                    var chatErrorMessages = {
+                        TEXT_TOO_LONG: "{{ __('t_ingame.public_chat.error_too_long') }}",
+                        TEXT_TOO_FAST: "{{ __('t_ingame.public_chat.error_too_fast') }}",
+                        TEXT_EMPTY: "{{ __('t_ingame.public_chat.error_empty') }}"
+                    };
+                    var chatErrorGeneric = "{{ __('t_ingame.public_chat.error_generic') }}";
+
+                    function publicChatShowError(text) {
+                        chatError.textContent = text;
+                        chatError.style.display = 'block';
+                        setTimeout(function () {
+                            chatError.style.display = 'none';
+                        }, 4000);
+                    }
+
+                    function publicChatRender(entries) {
+                        chatList.innerHTML = '';
+                        for (var i = 0; i < entries.length; i++) {
+                            var entry = entries[i];
+                            var div = document.createElement('div');
+                            div.className = 'publicChatEntry' + (entry.system ? ' publicChatSystem' : '') + (entry.own ? ' publicChatOwn' : '');
+                            // entry.text is server-side escaped; sender goes in via textContent.
+                            div.innerHTML = '<span class="publicChatSender"></span> <span class="publicChatText">' + entry.text + '</span>';
+                            div.firstChild.textContent = entry.sender;
+                            chatList.appendChild(div);
+                        }
+                        chatList.scrollTop = chatList.scrollHeight;
+                    }
+
+                    function publicChatPoll() {
+                        fetch("{{ route('chat.public.history') }}", {headers: {'Accept': 'application/json'}})
+                            .then(function (r) { return r.json(); })
+                            .then(function (d) {
+                                if (d && d.status === 'OK') {
+                                    publicChatRender(d.chatItems);
+                                }
+                            })
+                            .catch(function () {});
+                    }
+
+                    chatForm.addEventListener('submit', function (e) {
+                        e.preventDefault();
+                        var text = chatInput.value.trim();
+                        if (text === '') {
+                            return;
+                        }
+                        fetch("{{ route('chat.public.send') }}", {
+                            method: 'POST',
+                            headers: {
+                                'Content-Type': 'application/json',
+                                'Accept': 'application/json',
+                                'X-CSRF-TOKEN': "{{ csrf_token() }}"
+                            },
+                            body: JSON.stringify({text: text})
+                        })
+                            .then(function (r) { return r.json(); })
+                            .then(function (d) {
+                                if (d.status === 'OK') {
+                                    chatInput.value = '';
+                                    publicChatPoll();
+                                } else {
+                                    publicChatShowError(chatErrorMessages[d.status] || chatErrorGeneric);
+                                }
+                            })
+                            .catch(function () {
+                                publicChatShowError(chatErrorGeneric);
+                            });
+                    });
+
+                    setInterval(publicChatPoll, 20000);
+                })();
+            </script>
                 <script type="text/javascript">
                     var scheduleBuildListEntryUrl = '#TODOpage=componentOnly&component=buildlistactions&action=scheduleEntry&asJson=1';
+
                     var LOCA_ERROR_INQUIRY_NOT_WORKED_TRYAGAIN = 'Your last action could not be processed. Please try again.';
                     redirectPremiumLink = '#TODOpage=premium&showDarkMatter=1'
                 </script>

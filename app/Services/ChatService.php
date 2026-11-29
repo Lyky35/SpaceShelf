@@ -4,6 +4,7 @@ namespace OGame\Services;
 
 use Carbon\Carbon;
 use Illuminate\Database\Eloquent\Collection;
+use Illuminate\Support\Facades\Date;
 use OGame\Events\ChatMessageSent;
 use OGame\Models\ChatMessage;
 use OGame\Models\IgnoredPlayer;
@@ -54,6 +55,106 @@ class ChatService
         broadcast(new ChatMessageSent($chatMessage))->toOthers();
 
         return $chatMessage;
+    }
+
+    /**
+     * Send a message to the public (universe-wide) chat channel.
+     *
+     * Fork-original addition, best-effort (NOT documented upstream): upstream
+     * chat only has direct messages and alliance channels. No broadcast event
+     * is fired for public messages — the overview widget polls for updates.
+     */
+    public function sendPublicMessage(int $senderId, string $message): ChatMessage
+    {
+        $chatMessage = ChatMessage::create([
+            'sender_id' => $senderId,
+            'channel' => 'public',
+            'message' => $message,
+        ]);
+
+        $chatMessage->load(['sender']);
+
+        return $chatMessage;
+    }
+
+    /**
+     * Post a system announcement to the public channel (no sending user account).
+     *
+     * Fork-original addition, best-effort (NOT documented upstream). Announcements
+     * surface under a gossip-monger display name, mirroring the expedition
+     * "Chatterbox 3000" flavour from vanilla reports.
+     */
+    public function postSystemAnnouncement(string $message, string $senderName = 'Chatterbox 3000'): ChatMessage
+    {
+        return ChatMessage::create([
+            'channel' => 'public',
+            'sender_name' => $senderName,
+            'message' => $message,
+        ]);
+    }
+
+    /**
+     * Announce a war declaration on the public channel.
+     */
+    public function announceWarDeclaration(string $declarerName, string $targetName): ChatMessage
+    {
+        return $this->postSystemAnnouncement(
+            sprintf('⚔ %s has declared war on %s!', $declarerName, $targetName)
+        );
+    }
+
+    /**
+     * Announce a freshly created moon on the public channel.
+     */
+    public function announceMoonCreation(string $coordinates, int $moonChance): ChatMessage
+    {
+        return $this->postSystemAnnouncement(
+            sprintf('🌙 A moon has risen at [%s] — the %d%% moon chance came up lucky!', $coordinates, $moonChance)
+        );
+    }
+
+    /**
+     * Announce an expedition "Best Picture Of The Universe" candidate on the public channel.
+     */
+    public function announceExpeditionBestPicture(string $playerName): ChatMessage
+    {
+        return $this->postSystemAnnouncement(
+            sprintf("📷 %s's expedition captured gorgeous pictures of a super nova — good chance to win the \"Best Picture Of The Universe\" competition!", $playerName)
+        );
+    }
+
+    /**
+     * Get recent messages from the public (universe-wide) chat channel.
+     *
+     * @return Collection<int, ChatMessage>
+     */
+    public function getPublicMessages(int $limit = 40, int|null $beforeId = null): Collection
+    {
+        $query = ChatMessage::where('channel', 'public')
+            ->with('sender');
+
+        if ($beforeId) {
+            $query->where('id', '<', $beforeId);
+        }
+
+        return $query->orderBy('id', 'desc')->limit($limit)->get()->reverse()->values();
+    }
+
+    /**
+     * Public-channel spam gate: a player may post at most once per interval.
+     */
+    public function canSendPublicMessage(int $senderId, int $minIntervalSeconds = 3): bool
+    {
+        $last = ChatMessage::where('channel', 'public')
+            ->where('sender_id', $senderId)
+            ->orderBy('id', 'desc')
+            ->first();
+
+        if ($last === null || $last->created_at === null) {
+            return true;
+        }
+
+        return $last->created_at->lte(Date::now()->subSeconds($minIntervalSeconds));
     }
 
     /**

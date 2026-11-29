@@ -14,9 +14,11 @@ use Illuminate\Support\Carbon;
  *
  *
  * @property int $id
- * @property int $sender_id
+ * @property int|null $sender_id
  * @property int|null $recipient_id
  * @property int|null $alliance_id
+ * @property string|null $channel
+ * @property string|null $sender_name
  * @property string $message
  * @property int|null $reply_to_id
  * @property Carbon|null $read_at
@@ -36,6 +38,8 @@ use Illuminate\Support\Carbon;
     'sender_id',
     'recipient_id',
     'alliance_id',
+    'channel',
+    'sender_name',
     'message',
     'reply_to_id',
     'read_at',

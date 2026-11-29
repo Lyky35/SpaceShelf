@@ -311,6 +311,71 @@ class ChatController extends OGameController
     }
 
     /**
+     * Send a message to the public (universe-wide) chat channel.
+     *
+     * Fork-original addition, best-effort (NOT documented upstream).
+     */
+    public function sendPublic(Request $request, ChatService $chatService): JsonResponse
+    {
+        $userId = (int) auth()->id();
+        $text = trim((string) $request->input('text', ''));
+
+        if ($text === '') {
+            return response()->json(['status' => 'TEXT_EMPTY']);
+        }
+
+        if (mb_strlen($text) > 200) {
+            return response()->json(['status' => 'TEXT_TOO_LONG']);
+        }
+
+        if (!$chatService->canSendPublicMessage($userId)) {
+            return response()->json(['status' => 'TEXT_TOO_FAST']);
+        }
+
+        $message = $chatService->sendPublicMessage($userId, $text);
+
+        $createdAt = $message->created_at;
+
+        return response()->json([
+            'status' => 'OK',
+            'id' => $message->id,
+            'playerName' => $message->sender !== null ? $message->sender->username : 'Unknown',
+            'text' => e($message->message),
+            'date' => $createdAt !== null ? (int) $createdAt->timestamp : 0,
+        ]);
+    }
+
+    /**
+     * Get recent messages from the public (universe-wide) chat channel.
+     *
+     * Fork-original addition, best-effort (NOT documented upstream).
+     */
+    public function publicHistory(Request $request, ChatService $chatService): JsonResponse
+    {
+        $userId = (int) auth()->id();
+        $messages = $chatService->getPublicMessages(40);
+
+        $chatItems = [];
+        foreach ($messages as $message) {
+            $createdAt = $message->created_at;
+
+            $chatItems[] = [
+                'id' => $message->id,
+                'sender' => $message->sender !== null ? $message->sender->username : ($message->sender_name ?? 'Unknown'),
+                'system' => $message->sender_id === null,
+                'own' => $message->sender_id !== null && $message->sender_id === $userId,
+                'text' => e($message->message),
+                'date' => $createdAt !== null ? (int) $createdAt->timestamp : 0,
+            ];
+        }
+
+        return response()->json([
+            'status' => 'OK',
+            'chatItems' => $chatItems,
+        ]);
+    }
+
+    /**
      * Load more (older) messages for pagination.
      */
     public function loadMore(Request $request, ChatService $chatService): JsonResponse

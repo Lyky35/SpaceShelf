@@ -46,6 +46,15 @@ return [
     // Planet relocation / planet move
     // -------------------------------------------------------------------------
 
+    'public_chat' => [
+        'title' => 'Universe chat',
+        'placeholder' => 'Say something to the universe...',
+        'send' => 'Send',
+        'error_generic' => 'Could not send your message.',
+        'error_too_long' => 'Your message is too long.',
+        'error_too_fast' => 'Calm down, commander. Try again in a moment.',
+        'error_empty' => 'Write something first.',
+    ],
     'planet_move' => [
         'resettle_title' => 'Resettle Planet',
         'cancel_confirm' => 'Are you sure that you wish to cancel this planet relocation? The reserved position will be released.',

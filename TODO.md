@@ -425,7 +425,35 @@ Sequencing note: D-1→D-3 are backend and invisible until D-4; ship D-1..D-4
 as the "war" milestone (verify live in dev universe), D-5 any time, D-6..D-9
 as the "bot alliances" milestone, D-10 last (needs tuning patience).
 
+## Universe chat (post-D-10, shipped 2026-12-04)
+
+Fork-original, best-effort (NOT documented upstream): a small public
+"Universe chat" panel at the bottom of the overview page's middle column
+where every player can talk, and system announcements surface:
+
+- War declarations (hook in `DiplomacyService::declareWar`, after the save;
+  already-at-war early-return prevents re-announcement spam)
+- Moon creation (hook in `AttackMission`'s moon-creation branch)
+- Expedition "Best Picture Of The Universe" (hook in `ExpeditionMission`
+  when `ExpeditionFailed` variation 9 is rolled — photo entry)
+
+Implementation: reuses the upstream `chat_messages` table via migration
+`2026_12_04_000001` (`channel` = 'public' rows, `sender_name` for system
+announcements, `sender_id` now nullable; DM/alliance rows keep channel NULL
+and existing queries are untouched — public rows never leak into DM
+conversation lists or unread counts). Announcements post under the
+"Chatterbox 3000" display name. Send endpoint `POST /chat/public/send`
+(reuses the `chatsend` throttle, 200-char cap, 3s per-player min interval
+via `ChatService::canSendPublicMessage`); history `GET /chat/public/history`;
+overview widget polls every 20s with inline vanilla JS (no npm build).
+No broadcast event for public rows (empty channels = safe no-op; upstream
+`ChatMessageSent::broadcastWith` would crash on null sender).
+10 tests in `tests/Feature/PublicChatTest.php`; full suite 1455 passed +
+42 notices. Not yet done: bot participation in chat (bots read-only),
+BBCode, per-channel tabs, DM/alliance links from the panel.
+
 ## Test / CI quirks
+
 
 ### 1. The "42 notices" in parallel test runs — diagnosed (2026-11-20), fix pending
 

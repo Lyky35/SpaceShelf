@@ -6,6 +6,7 @@ use Exception;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Date;
 use OGame\Models\DiplomacyState;
+use OGame\Models\User;
 
 /**
  * Fork-original diplomacy layer between player accounts (best-effort design,
@@ -194,6 +195,15 @@ class DiplomacyService
         $row->save();
 
         $this->forgetCache($a, $b);
+
+        // Shout the declaration into the public universe chat (fork-original).
+        $declarer = User::find($declarerUserId);
+        $target = User::find($targetUserId);
+        resolve(ChatService::class)->announceWarDeclaration(
+            $declarer !== null ? $declarer->username : 'Someone',
+            $target !== null ? $target->username : 'someone'
+        );
+
 
         return $row;
     }

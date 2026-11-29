@@ -232,6 +232,10 @@ Route::middleware(['auth', 'banned', 'globalgame', 'locale', 'firstlogin'])->gro
     Route::post('/chat/read', [ChatController::class, 'markRead'])->name('chat.read');
     Route::post('/chat/visibility', [ChatController::class, 'toggleVisibility'])->name('chat.visibility');
 
+    // Public (universe-wide) chat — fork-original, best-effort (NOT documented upstream)
+    Route::post('/chat/public/send', [ChatController::class, 'sendPublic'])->middleware('throttle:chatsend')->name('chat.public.send');
+    Route::get('/chat/public/history', [ChatController::class, 'publicHistory'])->name('chat.public.history');
+
     Route::get('/buddies', [BuddiesController::class, 'index'])->name('buddies.index');
     Route::post('/buddies', [BuddiesController::class, 'post'])->name('buddies.post');
     Route::get('/buddies/request-dialog', [BuddiesController::class, 'showRequestDialog'])->name('buddies.requestdialog');
