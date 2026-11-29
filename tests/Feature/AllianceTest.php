@@ -465,7 +465,11 @@ class AllianceTest extends IsolatedAccountTestCase
         $response->assertStatus(200);
         $response->assertJson(['status' => 'success']);
 
-        $this->assertNull(User::find($this->currentUserId)->alliance_id);
+        $updatedUser = User::find($this->currentUserId);
+        if ($updatedUser === null) {
+            $this->fail('User not found.');
+        }
+        $this->assertNull($updatedUser->alliance_id);
         $this->assertNotNull(Alliance::find($alliance->id));
     }
 
@@ -483,13 +487,128 @@ class AllianceTest extends IsolatedAccountTestCase
         $response->assertJsonStructure(['status', 'message', 'redirectUrl']);
 
         $this->assertNull(Alliance::find($alliance->id));
-        $this->assertNull(User::find($this->currentUserId)->alliance_id);
+        $updatedUser = User::find($this->currentUserId);
+        if ($updatedUser === null) {
+            $this->fail('User not found.');
+        }
+        $this->assertNull($updatedUser->alliance_id);
+    }
+
+    // ==================== Pass on (foundership handover) ====================
+
+    /**
+     * Join a member to the alliance and grant them the Right Hand rank,
+     * making them an eligible pass-on target.
+     */
+    private function joinEligibleMember(AllianceService $allianceService, Alliance $alliance, User $user): void
+    {
+        $application = $allianceService->applyToAlliance($user->id, $alliance->id);
+        $allianceService->acceptApplication($application->id, $alliance->founder_user_id);
+
+        $rank = $allianceService->createRank(
+            $alliance->id,
+            'Right Hand',
+            [AllianceRank::PERMISSION_RIGHT_HAND],
+            $alliance->founder_user_id
+        );
+        $allianceService->assignRank($alliance->id, $user->id, $rank->id, $alliance->founder_user_id);
+    }
+
+    public function testPassOnAlliance(): void
+    {
+        $allianceService = resolve(AllianceService::class);
+
+        $alliance = $allianceService->createAlliance($this->currentUserId, $this->uniqueTag(), $this->uniqueName());
+        $member = User::factory()->create();
+        $this->joinEligibleMember($allianceService, $alliance, $member);
+
+        $allianceService->passOnAlliance($alliance->id, $member->id, $this->currentUserId);
+
+        $alliance->refresh();
+        $this->assertSame($member->id, (int) $alliance->founder_user_id);
+
+        // The old founder stays a member but is no longer founder and can now leave.
+        $oldFounder = $allianceService->getAllianceMember($alliance->id, $this->currentUserId);
+        $this->assertNotNull($oldFounder);
+        $this->assertFalse($oldFounder->isFounder());
+
+        $allianceService->leaveAlliance($this->currentUserId);
+        $updatedUser = User::find($this->currentUserId);
+        if ($updatedUser === null) {
+            $this->fail('User not found.');
+        }
+        $this->assertNull($updatedUser->alliance_id);
+    }
+
+    public function testPassOnTargetNeedsRightHand(): void
+    {
+        $allianceService = resolve(AllianceService::class);
+
+        $alliance = $allianceService->createAlliance($this->currentUserId, $this->uniqueTag(), $this->uniqueName());
+        $plainMember = User::factory()->create();
+        $application = $allianceService->applyToAlliance($plainMember->id, $alliance->id);
+        $allianceService->acceptApplication($application->id, $this->currentUserId);
+
+        $this->expectException(Exception::class);
+        $this->expectExceptionMessage(__('t_ingame.alliance.loca_no_transfer_error'));
+        $allianceService->passOnAlliance($alliance->id, $plainMember->id, $this->currentUserId);
+    }
+
+    public function testPassOnRejectsNonFounder(): void
+    {
+        $allianceService = resolve(AllianceService::class);
+
+        $founder = User::factory()->create();
+        $alliance = $allianceService->createAlliance($founder->id, $this->uniqueTag(), $this->uniqueName());
+        $application = $allianceService->applyToAlliance($this->currentUserId, $alliance->id);
+        $allianceService->acceptApplication($application->id, $founder->id);
+
+        $this->expectException(Exception::class);
+        $this->expectExceptionMessage('Only the founder can pass on the alliance');
+        $allianceService->passOnAlliance($alliance->id, $this->currentUserId, $this->currentUserId);
+    }
+
+    public function testCannotPassOnToSelf(): void
+    {
+        $allianceService = resolve(AllianceService::class);
+
+        $alliance = $allianceService->createAlliance($this->currentUserId, $this->uniqueTag(), $this->uniqueName());
+
+        $this->expectException(Exception::class);
+        $this->expectExceptionMessage('Cannot pass the alliance on to yourself');
+        $allianceService->passOnAlliance($alliance->id, $this->currentUserId, $this->currentUserId);
+    }
+
+    public function testPassOnAllianceViaHttpAction(): void
+    {
+        $allianceService = resolve(AllianceService::class);
+
+        $alliance = $allianceService->createAlliance($this->currentUserId, $this->uniqueTag(), $this->uniqueName());
+        $member = User::factory()->create();
+        $this->joinEligibleMember($allianceService, $alliance, $member);
+
+        $response = $this->post(route('alliance.action'), [
+            'action' => 'pass_on_alliance',
+            'member_user_id' => $member->id,
+        ], [
+            'HTTP_X_REQUESTED_WITH' => 'XMLHttpRequest',
+            'HTTP_ACCEPT' => 'application/json',
+        ]);
+        $response->assertStatus(200);
+        $response->assertJson(['status' => 'success']);
+
+        $alliance->refresh();
+        $this->assertSame($member->id, (int) $alliance->founder_user_id);
     }
 
     public function testManagementTabRendersWiredDisbandButton(): void
     {
         $allianceService = resolve(AllianceService::class);
-        $allianceService->createAlliance($this->currentUserId, $this->uniqueTag(), $this->uniqueName());
+        $alliance = $allianceService->createAlliance($this->currentUserId, $this->uniqueTag(), $this->uniqueName());
+
+        // An eligible member makes the pass-on select + button render.
+        $member = User::factory()->create();
+        $this->joinEligibleMember($allianceService, $alliance, $member);
 
         $response = $this->getJson(route('alliance.ajax.management'));
         $response->assertStatus(200);
@@ -498,6 +617,8 @@ class AllianceTest extends IsolatedAccountTestCase
         $this->assertIsString($html);
         $this->assertStringContainsString('class="dissolve action btn_blue"', $html);
         $this->assertStringContainsString("action: 'disband_alliance'", $html);
+        $this->assertStringContainsString('class="passOn action btn_blue"', $html);
+        $this->assertStringContainsString("action: 'pass_on_alliance'", $html);
     }
 
     /**

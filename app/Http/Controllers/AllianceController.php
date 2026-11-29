@@ -795,6 +795,15 @@ class AllianceController extends OGameController
                     $redirectUrl = route('alliance.index');
                     break;
 
+                case 'pass_on_alliance':
+                    $allianceId = $player->getUser()->alliance_id;
+                    if ($allianceId === null) {
+                        throw new Exception(__('t_ingame.alliance.msg_not_in_alliance'));
+                    }
+                    $allianceService->passOnAlliance($allianceId, (int)$request->input('member_user_id'), $userId);
+                    $message = __('t_ingame.alliance.msg_passed_on');
+                    break;
+
                 case 'send_broadcast':
                     $allianceId = $player->getUser()->alliance_id;
                     if ($allianceId === null) {

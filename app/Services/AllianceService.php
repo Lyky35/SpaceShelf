@@ -406,6 +406,71 @@ class AllianceService
     }
 
     /**
+     * Pass the alliance on to another member: the target becomes founder and
+     * the previous founder drops to a plain (rank-less, permission-less)
+     * member who can now leave on their own.
+     *
+     * Best-effort, NOT documented upstream: vanilla's exact pass-on flow is not
+     * observable from public data. The extracted vanilla language string
+     * ("None of the members have the required `right hand` right. You cannot
+     * hand over the alliance.") shows the target must hold the Right Hand
+     * rank permission; the rest is plain "founder hands over to a chosen
+     * eligible member". Right Hand auto-succession on founder disappearance
+     * is NOT modelled here.
+     *
+     * @param int $allianceId
+     * @param int $newFounderUserId
+     * @param int $currentUserId The founding user performing the handover.
+     * @return void
+     * @throws Exception
+     */
+    public function passOnAlliance(int $allianceId, int $newFounderUserId, int $currentUserId): void
+    {
+        $alliance = $this->getAllianceById($allianceId);
+        if ($alliance === null) {
+            throw new Exception('Alliance not found');
+        }
+
+        if ($alliance->founder_user_id !== $currentUserId) {
+            throw new Exception('Only the founder can pass on the alliance');
+        }
+
+        if ($newFounderUserId === $currentUserId) {
+            throw new Exception('Cannot pass the alliance on to yourself');
+        }
+
+        $newFounder = $this->getAllianceMember($allianceId, $newFounderUserId);
+        if ($newFounder === null) {
+            throw new Exception('Target user is not a member of this alliance');
+        }
+
+        // Vanilla only offers (eligible) members with the Right Hand right as
+        // takeover targets - see loca_no_transfer_error language string.
+        if (!$newFounder->hasPermission(AllianceRank::PERMISSION_RIGHT_HAND)) {
+            throw new Exception(__('t_ingame.alliance.loca_no_transfer_error'));
+        }
+
+        DB::beginTransaction();
+        try {
+            $alliance->founder_user_id = $newFounderUserId;
+            $alliance->save();
+
+            // Founder status is rank-less in this model (see createAlliance):
+            // strip any custom rank from the new founder. The previous
+            // founder was rank-less already and stays a plain member.
+            if ($newFounder->rank_id !== null) {
+                $newFounder->rank_id = null;
+                $newFounder->save();
+            }
+
+            DB::commit();
+        } catch (Exception $e) {
+            DB::rollBack();
+            throw $e;
+        }
+    }
+
+    /**
      * Create a new rank in the alliance.
      *
      * @param int $allianceId

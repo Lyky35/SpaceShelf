@@ -398,6 +398,26 @@
         @else
             <p>{{ __('t_ingame.alliance.no_delete_perm') }}</p>
         @endif
+        @if($alliance && $member && $member->isFounder())
+            <div class="passOnSection">
+                @php
+                    $eligibleMembers = $alliance->members
+                        ->where('user_id', '!=', $member->user_id)
+                        ->filter(fn ($otherMember) => $otherMember->hasPermission(\OGame\Models\AllianceRank::PERMISSION_RIGHT_HAND));
+                @endphp
+                @if($eligibleMembers->count() > 0)
+                    <p>{{ __('t_ingame.alliance.loca_change_founder') }}</p>
+                    <select id="passOnMember">
+                        @foreach($eligibleMembers as $eligibleMember)
+                            <option value="{{ $eligibleMember->user_id }}">{{ $eligibleMember->user?->username }}</option>
+                        @endforeach
+                    </select>
+                    <a class="passOn action btn_blue" href="javascript:void(0);">{{ __('t_ingame.alliance.handover') }}</a>
+                @else
+                    <p>{{ __('t_ingame.alliance.loca_no_transfer_error') }}</p>
+                @endif
+            </div>
+        @endif
     </div>
     <div class="footer"></div>
 </div>
@@ -513,6 +533,61 @@
                         error: function(xhr) {
                             alliance.loadingIndicator.hide();
                             var errorMessage = @json(__('t_ingame.alliance.msg_disband_error'));
+                            if (xhr.responseJSON && xhr.responseJSON.message) {
+                                errorMessage = xhr.responseJSON.message;
+                            }
+                            fadeBox(errorMessage, true);
+                            if (xhr.responseJSON && xhr.responseJSON.newAjaxToken) {
+                                alliance.updateToken(xhr.responseJSON.newAjaxToken);
+                            }
+                        }
+                    });
+                }
+            );
+        });
+
+        // Pass on alliance handler (founder hands the alliance to a member
+        // holding the Right Hand right, mirroring the vanilla string set).
+        $('.passOn').on('click', function(e) {
+            e.preventDefault();
+
+            var select = $('#passOnMember');
+            if (select.length === 0) {
+                return;
+            }
+
+            errorBoxDecision(
+                "{{ __('t_ingame.shared.caution') }}",
+                "{{ __('t_ingame.alliance.confirm_pass_on') }}",
+                "{{ __('t_ingame.shared.yes') }}",
+                "{{ __('t_ingame.shared.no') }}",
+                function() {
+                    alliance.loadingIndicator.show();
+                    $.ajax({
+                        url: '{{ route('alliance.action') }}',
+                        type: 'POST',
+                        data: {
+                            action: 'pass_on_alliance',
+                            member_user_id: select.val(),
+                            _token: alliance.token
+                        },
+                        success: function(response) {
+                            alliance.loadingIndicator.hide();
+                            if (response.status === 'success') {
+                                fadeBox(response.message, false);
+                                setTimeout(function() {
+                                    window.location.reload();
+                                }, 1500);
+                            } else {
+                                fadeBox(response.message || @json(__('t_ingame.alliance.msg_pass_on_error')), true);
+                                if (response.newAjaxToken) {
+                                    alliance.updateToken(response.newAjaxToken);
+                                }
+                            }
+                        },
+                        error: function(xhr) {
+                            alliance.loadingIndicator.hide();
+                            var errorMessage = @json(__('t_ingame.alliance.msg_pass_on_error'));
                             if (xhr.responseJSON && xhr.responseJSON.message) {
                                 errorMessage = xhr.responseJSON.message;
                             }
