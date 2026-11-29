@@ -372,6 +372,13 @@ return [
         // Maximum pending invitations a bot alliance keeps out at any time.
         'max_invites' => 12,
 
+        // Leaving rule: non-founder bots outside the top `leave_top_protected`
+        // members by general score roll `leave_chance` every `leave_roll_days`
+        // days to quit the alliance (the normal leave cooldown applies).
+        'leave_chance' => 0.1,
+        'leave_roll_days' => 7,
+        'leave_top_protected' => 6,
+
         // Word lists for the alliance name generator; names are built as
         // "Prefix Suffix" (e.g. "Void Nebula"). Keep the words short:
         // alliance names cap at 30 characters, and the rank family reuses

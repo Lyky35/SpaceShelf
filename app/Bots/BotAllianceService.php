@@ -243,6 +243,7 @@ class BotAllianceService
 
         $this->respondToBotAllianceInvitations($user);
         $this->reviewPendingApplications($user);
+        $this->maybeLeaveAlliance($bot, $user);
     }
 
     /**
@@ -434,5 +435,70 @@ class BotAllianceService
         $parts = preg_split('/\s+/', trim($name)) ?: [];
 
         return count($parts) >= 2 ? (string) end($parts) : $name;
+    }
+
+    /**
+     * Leaving rule (D-9): members of a bot alliance outside the top-N by
+     * general score roll a small chance to quit every few days on their
+     * heartbeat. Founders and the top-ranked core never roll — the dice
+     * clock stays untouched for them.
+     */
+    private function maybeLeaveAlliance(Bot $bot, User $user): void
+    {
+        if ($user->alliance_id === null) {
+            return;
+        }
+
+        $alliance = Alliance::find($user->alliance_id);
+        if ($alliance === null || !$this->allianceService->isBotAlliance($alliance)) {
+            return;
+        }
+
+        // The founder anchors the alliance; only plain members ever leave.
+        if ((int) $alliance->founder_user_id === (int) $user->id) {
+            return;
+        }
+
+        // Rank all members by general score; the protected core never rolls.
+        $scores = [];
+        foreach (AllianceMember::query()->where('alliance_id', $alliance->id)->get() as $member) {
+            $scores[(int) $member->user_id] = (int) Highscore::query()->where('player_id', $member->user_id)->value('general');
+        }
+        arsort($scores);
+
+        $protected = max(1, (int) config('bots.alliance.leave_top_protected', 6));
+        $position = array_search((int) $user->id, array_keys($scores), true);
+
+        if ($position !== false && $position < $protected) {
+            return;
+        }
+
+        // Per-bot dice clock: a fresh roll only every leave_roll_days.
+        $rollDays = max(1, (int) config('bots.alliance.leave_roll_days', 7));
+        $lastRoll = $bot->last_alliance_leave_roll_at;
+
+        if ($lastRoll !== null && $lastRoll->gt(now()->subDays($rollDays))) {
+            return;
+        }
+
+        Bot::query()->whereKey($bot->id)->update(['last_alliance_leave_roll_at' => now()]);
+        $bot->last_alliance_leave_roll_at = now();
+
+        $chance = (float) config('bots.alliance.leave_chance', 0.1);
+        if (mt_rand(1, 100) > (int) round($chance * 100)) {
+            return;
+        }
+
+        try {
+            $this->allianceService->leaveAlliance((int) $user->id);
+
+            Log::info(sprintf('Bot %d left bot alliance %d on the periodic leaving roll.', $user->id, $alliance->id));
+        } catch (Exception $e) {
+            Log::error('Bot alliance leaving roll failed', [
+                'bot_user_id' => $user->id,
+                'alliance_id' => $alliance->id,
+                'error' => $e->getMessage(),
+            ]);
+        }
     }
 }

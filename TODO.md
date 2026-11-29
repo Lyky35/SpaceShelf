@@ -379,16 +379,18 @@ applications through the same 3 gates. `respondToInvitation` enforces
 the member cap for bot alliances. 12 tests in
 `BotAllianceJoinGatesTest`.
 
-#### D-9. Bot alliance leaving rule
-Needs: "not founder and not top-6 by score → 10 % chance to leave every
-7 days".
-Impl:
-- [ ] `bots` table migration column `last_alliance_leave_roll_at`
-      (nullable); heartbeat: if bot in bot-alliance, not founder, outside
-      top-6 by `highscores.general` within the alliance, and now ≥ 7 d
-      since last roll → roll 10 % → `leaveAlliance()` (normal 3-day
-      cooldown applies).
-Tests: seeded roll fires/skips; top-6 exempt; founder exempt.
+#### D-9. Bot alliance leaving rule — DONE (2026-12-04)
+Shipped: `bots.last_alliance_leave_roll_at` migration (+ model
+fillable/cast); config `bots.alliance.leave_chance` (0.1) /
+`leave_roll_days` (7) / `leave_top_protected` (6).
+`BotAllianceService::maybeLeaveAlliance()` runs inside the per-heartbeat
+duties: members of a bot-founded alliance ranked outside the top-N of
+members by `highscores.general` roll 10 % once every 7 days (per-bot
+dice clock, advanced on each roll) → `leaveAlliance()` with the normal
+leave cooldown. Founders and the protected core never roll and their
+dice clock stays untouched; human-founded alliances are exempt.
+7 tests in `BotAllianceLeaveTest` (mt_srand-pinned fire/skip rolls —
+seeds depend on the container's PHP mt_rand sequence).
 
 #### D-10. Ally cooperation: defence + joint ACS attacks
 Needs: bots garrison allies under attack and run ACS raids with invite
