@@ -16,6 +16,9 @@ final readonly class WarTarget
         public int $userId,
         public bool $isBot,
         public int $generalScore,
+        // Fork-original diplomacy: the owner is at war with us (state layer,
+        // NOT documented upstream) — such targets are scanned and raided first.
+        public bool $war = false,
     ) {
     }
 }

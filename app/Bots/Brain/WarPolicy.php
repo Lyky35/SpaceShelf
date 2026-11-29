@@ -21,6 +21,7 @@ use OGame\Models\Planet;
 use OGame\Models\Planet\Coordinate;
 use OGame\Models\Resources;
 use OGame\Models\User;
+use OGame\Services\DiplomacyService;
 use OGame\Services\FleetMissionService;
 use OGame\Services\ObjectService;
 use OGame\Services\PlanetService;
@@ -351,7 +352,13 @@ final class WarPolicy
                 break;
             }
 
-            if ($this->recentlyAttacked($player, $target->coordinate, $cooldownSeconds)) {
+            // Being at war shortens the retarget cooldown against that
+            // specific enemy — wars mean hit them again, faster (best-effort).
+            $attackCooldown = $target->war
+                ? (int) config('bots.war.diplomacy.war_retarget_hours', 4) * 3600
+                : $cooldownSeconds;
+
+            if ($this->recentlyAttacked($player, $target->coordinate, $attackCooldown)) {
                 continue;
             }
 
@@ -690,6 +697,12 @@ final class WarPolicy
         $unrankedMaxScore = (float) config('bots.war.loot.unranked_max_score', 50000);
         $botUserIds = resolve(BotRegistry::class)->botUserIds();
 
+        // Fork-original diplomacy layer (best-effort, NOT documented
+        // upstream): accounts we are currently at war with get targeted
+        // first; alliance mates are never targeted at all.
+        $warPartners = array_fill_keys(resolve(DiplomacyService::class)->warPartnerIds($snapshot->player->getId()), true);
+        $myAllianceId = $snapshot->player->getUser()->alliance_id;
+
         $player = $snapshot->player;
         $userId = $player->getId();
         $ourScore = (int) Highscore::where('player_id', $userId)->value('general');
@@ -726,6 +739,12 @@ final class WarPolicy
                     continue;
                 }
 
+                // Never target alliance mates — attacks on allies are barred
+                // outright (belt to the engine-side block added alongside).
+                if ($myAllianceId !== null && $targetUser->alliance_id === $myAllianceId) {
+                    continue;
+                }
+
                 $isBot = in_array($targetUserId, $botUserIds, true);
                 $score = (int) Highscore::where('player_id', $targetUserId)->value('general');
 
@@ -756,12 +775,18 @@ final class WarPolicy
                     userId: $targetUserId,
                     isBot: $isBot,
                     generalScore: $score,
+                    war: isset($warPartners[$targetUserId]),
                 );
             }
         }
 
         $targets = array_values($targets);
         shuffle($targets);
+
+        // War partners always sort to the front of the scan/raid queue.
+        // usort is stable since PHP 8, so the shuffle keeps a fair random
+        // order inside the at-war and neutral partitions.
+        usort($targets, static fn (WarTarget $a, WarTarget $b): int => (int) $b->war <=> (int) $a->war);
 
         return $targets;
     }
