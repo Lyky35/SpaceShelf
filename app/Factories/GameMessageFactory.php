@@ -47,6 +47,7 @@ use OGame\GameMessages\ReturnOfFleetWithResources;
 use OGame\GameMessages\StarterAid;
 use OGame\GameMessages\TransportArrived;
 use OGame\GameMessages\TransportReceived;
+use OGame\GameMessages\WarDeclared;
 use OGame\GameMessages\WelcomeMessage;
 use OGame\GameMessages\WreckFieldRepairCompleted;
 use OGame\Models\Message;
@@ -123,6 +124,9 @@ class GameMessageFactory
 
         // Wreck field messages
         'wreck_field_repair_completed' => WreckFieldRepairCompleted::class,
+
+        // Diplomacy messages (fork-original, best-effort)
+        'war_declared' => WarDeclared::class,
     ];
 
     /**

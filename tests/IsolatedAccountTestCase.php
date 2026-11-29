@@ -84,6 +84,12 @@ abstract class IsolatedAccountTestCase extends TestCase
         // then changes timing in unrelated tests like VacationModeTest (see #1021).
         $settingsService->set('research_speed', 1);
 
+        // Fork-original diplomacy: keep the post-attack war declaration dice
+        // silent by default so battle tests stay deterministic. Diplomacy
+        // tests opt in explicitly by raising these chances.
+        config(['bots.war.diplomacy.declare_chance_win' => 0.0]);
+        config(['bots.war.diplomacy.declare_chance_loss' => 0.0]);
+
         // Set amount of planets to be created for the user because planet switching
         // is a part of the test suite.
         $settingsService->set('registration_planet_amount', $this->userPlanetAmount);

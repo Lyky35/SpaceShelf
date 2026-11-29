@@ -412,6 +412,17 @@ Application message:
 :application_message',
     ],
 
+    // ------------------------
+    // Diplomacy (fork-original, best-effort)
+    'war_declared' => [
+        'from' => 'Diplomacy',
+        'subject' => 'War declared',
+        'body' => ':declarer_name has declared war on :target_name.
+
+This state of war lasts until :war_end. Until then both sides are
+legitimate targets for each other.',
+    ],
+
     // Planet relocation messages
     'planet_relocation_success' => [
         'from' => 'Manage colonies',

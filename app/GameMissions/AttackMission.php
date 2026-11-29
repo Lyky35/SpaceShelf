@@ -2,10 +2,12 @@
 
 namespace OGame\GameMissions;
 
+use Exception;
 use OGame\Enums\FleetMissionStatus;
 use OGame\Enums\FleetSpeedType;
 use OGame\GameMessages\DebrisFieldHarvest;
 use OGame\GameMessages\FleetLostContact;
+use OGame\GameMessages\WarDeclared;
 use OGame\GameMissions\Abstracts\GameMission;
 use OGame\GameMissions\BattleEngine\Models\AttackerFleetResult;
 use OGame\GameMissions\BattleEngine\Models\BattleResult;
@@ -22,6 +24,7 @@ use OGame\Models\Resources;
 use OGame\Services\CharacterClassService;
 use OGame\Services\CombatStatsService;
 use OGame\Services\DebrisFieldService;
+use OGame\Services\DiplomacyService;
 use OGame\Services\ObjectService;
 use OGame\Services\PlanetService;
 use OGame\Services\PlayerService;
@@ -526,6 +529,10 @@ class AttackMission extends GameMission
             $this->messageService->sendBattleReportMessageToPlayer($defenderPlayer, $reportId);
         }
 
+        // Fork-original diplomacy: the victim may declare war on the attacker
+        // after the battle resolves (best-effort design, NOT upstream).
+        $this->declareWarAfterBattle($defenderPlayer, $battleResult);
+
         // Send Reaper auto-collection message to each attacking fleet whose Reapers collected
         // a debris share (ACS unions: one message per participating player).
         if ($attackerCollectedDebris->sum() > 0) {
@@ -629,6 +636,65 @@ class AttackMission extends GameMission
     /**
      * @inheritdoc
      */
+    /**
+     * Fork-original diplomacy hook (best-effort design, NOT documented
+     * upstream): after a resolved attack the victim may declare war on the
+     * attacker — 80 % chance when the attacker won, 50 % when the attack
+     * failed. ACS battles roll once per participating attacker player.
+     * Victims that are in an alliance never gain a personal war state
+     * (locked decision 2026-11-29); same-alliance pairs are rejected by
+     * the diplomacy service.
+     */
+    private function declareWarAfterBattle(PlayerService $defenderPlayer, BattleResult $battleResult): void
+    {
+        $defenderUser = $defenderPlayer->getUser();
+
+        // Allied victims are skipped entirely — their disputes live at the
+        // alliance level, not in personal diplomacy states.
+        if ($defenderUser->alliance_id !== null) {
+            return;
+        }
+
+        $attackerWon = $battleResult->defenderUnitsResult->getAmount() === 0;
+        $chance = $attackerWon
+            ? (float) config('bots.war.diplomacy.declare_chance_win', 0.8)
+            : (float) config('bots.war.diplomacy.declare_chance_loss', 0.5);
+
+        /** @var array<int, bool> $attackerIds */
+        $attackerIds = [];
+        foreach ($battleResult->attackerFleetResults as $fleetResult) {
+            $attackerIds[$fleetResult->playerId] = true;
+        }
+
+        $diplomacyService = resolve(DiplomacyService::class);
+
+        foreach (array_keys($attackerIds) as $attackerId) {
+            if ($attackerId === $defenderUser->id || $diplomacyService->atWar($defenderUser->id, $attackerId)) {
+                continue;
+            }
+
+            if (random_int(1, 100) > (int) round($chance * 100)) {
+                continue;
+            }
+
+            try {
+                $state = $diplomacyService->declareWar($defenderUser->id, $attackerId);
+            } catch (Exception) {
+                // Protected pair (same alliance) — no personal war state.
+                continue;
+            }
+
+            $attackerPlayer = $this->playerServiceFactory->make($attackerId);
+            $params = [
+                'declarer_name' => $defenderPlayer->getUsername(),
+                'target_name' => $attackerPlayer->getUsername(),
+                'war_end' => $state->war_expires_at?->format('d.m.Y H:i:s') ?? '',
+            ];
+            $this->messageService->sendSystemMessageToPlayer($defenderPlayer, WarDeclared::class, $params);
+            $this->messageService->sendSystemMessageToPlayer($attackerPlayer, WarDeclared::class, $params);
+        }
+    }
+
     protected function processReturn(FleetMission $mission): void
     {
         // Load the target planet
