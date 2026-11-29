@@ -445,6 +445,61 @@ class AllianceTest extends IsolatedAccountTestCase
         $this->assertNull($member->alliance_id);
     }
 
+    public function testLeaveAllianceViaHttpAction(): void
+    {
+        $allianceService = resolve(AllianceService::class);
+
+        // Another player founds an alliance; the test user joins as a member.
+        $founder = User::factory()->create();
+        $alliance = $allianceService->createAlliance($founder->id, $this->uniqueTag(), $this->uniqueName());
+        $application = $allianceService->applyToAlliance($this->currentUserId, $alliance->id);
+        $allianceService->acceptApplication($application->id, $founder->id);
+
+        // Same request the management/overview tab JS sends (jQuery XHR sends
+        // X-Requested-With plus an Accept header, which makes the controller
+        // answer with JSON).
+        $response = $this->post(route('alliance.action'), ['action' => 'leave_alliance'], [
+            'HTTP_X_REQUESTED_WITH' => 'XMLHttpRequest',
+            'HTTP_ACCEPT' => 'application/json',
+        ]);
+        $response->assertStatus(200);
+        $response->assertJson(['status' => 'success']);
+
+        $this->assertNull(User::find($this->currentUserId)->alliance_id);
+        $this->assertNotNull(Alliance::find($alliance->id));
+    }
+
+    public function testDisbandAllianceViaHttpAction(): void
+    {
+        $allianceService = resolve(AllianceService::class);
+        $alliance = $allianceService->createAlliance($this->currentUserId, $this->uniqueTag(), $this->uniqueName());
+
+        $response = $this->post(route('alliance.action'), ['action' => 'disband_alliance'], [
+            'HTTP_X_REQUESTED_WITH' => 'XMLHttpRequest',
+            'HTTP_ACCEPT' => 'application/json',
+        ]);
+        $response->assertStatus(200);
+        $response->assertJson(['status' => 'success']);
+        $response->assertJsonStructure(['status', 'message', 'redirectUrl']);
+
+        $this->assertNull(Alliance::find($alliance->id));
+        $this->assertNull(User::find($this->currentUserId)->alliance_id);
+    }
+
+    public function testManagementTabRendersWiredDisbandButton(): void
+    {
+        $allianceService = resolve(AllianceService::class);
+        $allianceService->createAlliance($this->currentUserId, $this->uniqueTag(), $this->uniqueName());
+
+        $response = $this->getJson(route('alliance.ajax.management'));
+        $response->assertStatus(200);
+
+        $html = $response->json('content.alliance/alliance_management');
+        $this->assertIsString($html);
+        $this->assertStringContainsString('class="dissolve action btn_blue"', $html);
+        $this->assertStringContainsString("action: 'disband_alliance'", $html);
+    }
+
     /**
      * Test that founder has all permissions.
      */

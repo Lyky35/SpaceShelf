@@ -945,6 +945,7 @@ return [
         'msg_apply_success'             => 'Application submitted successfully',
         'msg_apply_error'               => 'Failed to submit application',
         'msg_leave_error'               => 'Failed to leave alliance',
+        'msg_disband_error'             => 'Failed to delete alliance',
         'msg_assign_error'              => 'Failed to assign ranks',
         'msg_kick_error'                => 'Failed to kick member',
         'msg_invalid_action'            => 'Invalid action',

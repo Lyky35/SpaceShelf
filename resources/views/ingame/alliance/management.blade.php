@@ -477,5 +477,53 @@
                 }
             );
         });
+
+        // Disband alliance handler (founder or rank with delete permission)
+        $('.dissolve').on('click', function(e) {
+            e.preventDefault();
+
+            errorBoxDecision(
+                "{{ __('t_ingame.shared.caution') }}",
+                "{{ __('t_ingame.alliance.confirm_disband') }}",
+                "{{ __('t_ingame.shared.yes') }}",
+                "{{ __('t_ingame.shared.no') }}",
+                function() {
+                    alliance.loadingIndicator.show();
+                    $.ajax({
+                        url: '{{ route('alliance.action') }}',
+                        type: 'POST',
+                        data: {
+                            action: 'disband_alliance',
+                            _token: alliance.token
+                        },
+                        success: function(response) {
+                            alliance.loadingIndicator.hide();
+                            if (response.status === 'success') {
+                                fadeBox(response.message, false);
+                                setTimeout(function() {
+                                    window.location.href = response.redirectUrl || '{{ route('alliance.index') }}';
+                                }, 1500);
+                            } else {
+                                fadeBox(response.message || @json(__('t_ingame.alliance.msg_disband_error')), true);
+                                if (response.newAjaxToken) {
+                                    alliance.updateToken(response.newAjaxToken);
+                                }
+                            }
+                        },
+                        error: function(xhr) {
+                            alliance.loadingIndicator.hide();
+                            var errorMessage = @json(__('t_ingame.alliance.msg_disband_error'));
+                            if (xhr.responseJSON && xhr.responseJSON.message) {
+                                errorMessage = xhr.responseJSON.message;
+                            }
+                            fadeBox(errorMessage, true);
+                            if (xhr.responseJSON && xhr.responseJSON.newAjaxToken) {
+                                alliance.updateToken(xhr.responseJSON.newAjaxToken);
+                            }
+                        }
+                    });
+                }
+            );
+        });
     });
 </script>
