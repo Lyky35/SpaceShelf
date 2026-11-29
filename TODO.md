@@ -202,7 +202,13 @@ Steps below ship in order; each is its own PR. All schema changes are new
 migrations. Probabilities/limits live in `config/bots.php` under a new
 `war.diplomacy` + `alliance` block.
 
-#### D-1. Diplomatic state core (backend only)
+#### D-1. Diplomatic state core (backend only) — DONE (2026-11-29)
+Shipped: `diplomacy_states` migration + `OGame\Models\DiplomacyState`
+(canonical pair ordering, `pairOf`), `app/Services/DiplomacyService.php`
+(statusFor/declareWar/atWar/warPartnerIds/warExpiresAt, request cache +
+lazy expiry), scheduler command
+`spaceshelf:scheduler:expire-diplomacy-wars` (every 5 min in
+`routes/console.php`), 10 tests in `DiplomacyServiceTest`.
 Needs: account-pair state so attacks, bot targeting and the UI share one
 source of truth. Nothing exists today (`WarPolicy` derives hostility from
 fleet rows only).
@@ -221,7 +227,14 @@ Impl:
       expired war rows → neutral.
 Tests: service pair-canonicalization, same-alliance rejection, expiry job.
 
-#### D-2. Automatic declarations after combat
+#### D-2. Automatic declarations after combat — DONE (2026-11-29)
+Shipped: hook in `AttackMission::processArrival()` (post battle reports,
+ACS = one roll per participating attacker; win = `defenderUnitsResult`
+empty), `app/GameMessages/WarDeclared.php` + `t_messages.php` strings +
+factory registration, config `bots.war.diplomacy.{declare_chance_win,
+declare_chance_loss,war_days}`; declaration odds zeroed in
+`IsolatedAccountTestCase::setUp` so legacy battle tests stay
+deterministic; 4 tests in `FleetDispatch/FleetDispatchDiplomacyTest`.
 Needs: "keep attacking a bot and it declares war" — 80 % when the attacker
 wins, 50 % when it fails; victim declares; skip if victim in an alliance,
 missile/expedition missions, vacation targets.
@@ -237,7 +250,13 @@ Impl:
 Tests: extend battle feature tests — outcome → probability roll (seeded),
 allied victim skipped, message rows created.
 
-#### D-3. War-aware bot targeting (`WarPolicy`)
+#### D-3. War-aware bot targeting (`WarPolicy`) — DONE (2026-11-29)
+Shipped: `scanTargets()` partitions via `DiplomacyService::warPartnerIds`
+(war partners sorted first — stable `usort` after the shuffle — for both
+spy and raid passes), alliance-mate exclusion in the target scan, war
+partners use `bots.war.diplomacy.war_retarget_hours` (4 h) instead of the
+12 h raid cooldown; `WarTarget` gained `bool $war`. 4 tests in
+`Bots/BotDiplomacyAITest`.
 Needs: "bots prefer to attack and spy those at war with them".
 Impl:
 - [ ] `scanTargets()` (L684): partition candidates by `DiplomacyService`
@@ -249,7 +268,16 @@ Impl:
 Tests: `BotWarAITest`-style — bot at war prefers war target over nearer
 neutral; cooldown override.
 
-#### D-4. Galaxy diplomacy icon + window (first UI step)
+#### D-4. Galaxy diplomacy icon + window (first UI step) — DONE (2026-11-29)
+Shipped: `GET /overlay/galaxy/diplomacy` (`galaxy.diplomacy.overlay`) +
+`POST /ajax/galaxy/diplomacy` (`galaxy.diplomacy.set`) on
+`GalaxyController`, blade `ingame/galaxy/diplomacy.blade.php` (Neutral /
+red "At war until X" with no actions / blue "Part of Alliance" + error
+boxes), `getPlanetActions()` now emits `canDiplomacy`/`diplomacyLink`,
+bundle `getActions()` renders the `icon_diplomacy` overlay icon between
+buddy and missile (sprite slot 0 -80px as placeholder), `t_ingame.galaxy`
+diplomacy keys + `LOCA_GALAXY_DIPLOMACY`. 9 tests in
+`GalaxyDiplomacyTest`.
 Needs: user spec — action-column icon → window to pick neutral/war; allied
 pairs see blue "Part of Alliance" instead of controls; war locked 7 days.
 Impl:

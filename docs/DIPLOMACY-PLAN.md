@@ -1,6 +1,10 @@
 # Diplomacy & Bot Alliances — Design Plan
 
-Status: **proposal, not implemented**.
+Status: **"war" milestone (steps D-1 … D-4) implemented 2026-11-29**
+(diplomacy states, post-attack declarations, war-aware bot targeting,
+galaxy diplomacy window). Remaining: D-5 (ally-attack blocking + bug
+fixes), D-6 … D-9 (bot alliances), D-10 (ACS cooperation) — see
+`TODO.md` §6.
 
 > **Vanilla note:** vanilla OGame has *no* player-vs-player diplomatic states
 > (neutral/war), timed war declarations, or bot alliances. Everything in this
