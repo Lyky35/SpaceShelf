@@ -95,6 +95,138 @@
     </div>
 
   
+        {{-- Public universe chat (fork-original, best-effort, NOT documented upstream).
+             Full middle-column width, scrollable window of the last 3 days. --}}
+        <style>
+            .publicChatBox { margin-top: 10px; }
+            .publicChatMessages { height: 250px; overflow-y: auto; font-size: 12px; line-height: 15px; padding: 3px 5px; }
+            .publicChatEntry { padding: 2px 0; word-wrap: break-word; }
+            .publicChatTime { color: #777777; font-size: 11px; }
+            .publicChatSender { color: #9acf3d; font-weight: bold; }
+            .publicChatSystem .publicChatSender { color: #ff6a00; }
+            .publicChatSystem .publicChatText { color: #cccccc; }
+            .publicChatForm { display: flex; gap: 4px; padding: 4px 5px; }
+            .publicChatInput { flex: 1; }
+            .publicChatError { color: #ff6a00; font-size: 11px; padding: 0 5px 4px; }
+        </style>
+        <div class="content-box-s publicChatBox">
+            <div class="header"><h3>{{ __('t_ingame.public_chat.title') }}</h3></div>
+            <div class="content">
+                <div id="publicChatMessages" class="publicChatMessages">
+                    @foreach ($publicChatMessages as $publicChatMessage)
+                        @php $publicChatCreatedAt = $publicChatMessage->created_at; @endphp
+                        <div class="publicChatEntry{{ $publicChatMessage->sender_id === null ? ' publicChatSystem' : '' }}{{ $publicChatMessage->sender_id === (int) auth()->id() ? ' publicChatOwn' : '' }}">
+                            <span class="publicChatTime">{{ $publicChatCreatedAt === null ? '' : $publicChatCreatedAt->format($publicChatCreatedAt->isToday() ? 'H:i' : 'd.m H:i') }}</span>
+                            <span class="publicChatSender">{{ $publicChatMessage->sender?->username ?? ($publicChatMessage->sender_name ?? '?') }}</span>
+                            <span class="publicChatText">{{ $publicChatMessage->message }}</span>
+                        </div>
+                    @endforeach
+                </div>
+                <form id="publicChatForm" class="publicChatForm" autocomplete="off">
+                    <input type="text" id="publicChatInput" class="publicChatInput" maxlength="200" placeholder="{{ __('t_ingame.public_chat.placeholder') }}">
+                    <button type="submit" class="publicChatSend">{{ __('t_ingame.public_chat.send') }}</button>
+                </form>
+                <div id="publicChatError" class="publicChatError" style="display: none;"></div>
+            </div>
+            <div class="footer"></div>
+        </div>
+        <script type="text/javascript">
+            (function () {
+                var chatForm = document.getElementById('publicChatForm');
+                if (chatForm === null) {
+                    return;
+                }
+                var chatList = document.getElementById('publicChatMessages');
+                var chatInput = document.getElementById('publicChatInput');
+                var chatError = document.getElementById('publicChatError');
+                var chatErrorMessages = {
+                    TEXT_TOO_LONG: "{{ __('t_ingame.public_chat.error_too_long') }}",
+                    TEXT_TOO_FAST: "{{ __('t_ingame.public_chat.error_too_fast') }}",
+                    TEXT_EMPTY: "{{ __('t_ingame.public_chat.error_empty') }}"
+                };
+                var chatErrorGeneric = "{{ __('t_ingame.public_chat.error_generic') }}";
+
+                function publicChatShowError(text) {
+                    chatError.textContent = text;
+                    chatError.style.display = 'block';
+                    setTimeout(function () {
+                        chatError.style.display = 'none';
+                    }, 4000);
+                }
+
+                function publicChatPad(n) {
+                    return ('0' + n).slice(-2);
+                }
+
+                function publicChatFormatTime(timestamp) {
+                    var d = new Date(timestamp * 1000);
+                    var time = publicChatPad(d.getHours()) + ':' + publicChatPad(d.getMinutes());
+                    var now = new Date();
+                    if (d.toDateString() === now.toDateString()) {
+                        return time;
+                    }
+                    return publicChatPad(d.getDate()) + '.' + publicChatPad(d.getMonth() + 1) + ' ' + time;
+                }
+
+                function publicChatRender(entries) {
+                    chatList.innerHTML = '';
+                    for (var i = 0; i < entries.length; i++) {
+                        var entry = entries[i];
+                        var div = document.createElement('div');
+                        div.className = 'publicChatEntry' + (entry.system ? ' publicChatSystem' : '') + (entry.own ? ' publicChatOwn' : '');
+                        // entry.text is server-side escaped; time and sender go in via textContent.
+                        div.innerHTML = '<span class="publicChatTime"></span> <span class="publicChatSender"></span> <span class="publicChatText">' + entry.text + '</span>';
+                        div.children[0].textContent = publicChatFormatTime(entry.date);
+                        div.children[1].textContent = entry.sender;
+                        chatList.appendChild(div);
+                    }
+                    chatList.scrollTop = chatList.scrollHeight;
+                }
+
+                function publicChatPoll() {
+                    fetch("{{ route('chat.public.history') }}", {headers: {'Accept': 'application/json'}})
+                        .then(function (r) { return r.json(); })
+                        .then(function (d) {
+                            if (d && d.status === 'OK') {
+                                publicChatRender(d.chatItems);
+                            }
+                        })
+                        .catch(function () {});
+                }
+
+                chatForm.addEventListener('submit', function (e) {
+                    e.preventDefault();
+                    var text = chatInput.value.trim();
+                    if (text === '') {
+                        return;
+                    }
+                    fetch("{{ route('chat.public.send') }}", {
+                        method: 'POST',
+                        headers: {
+                            'Content-Type': 'application/json',
+                            'Accept': 'application/json',
+                            'X-CSRF-TOKEN': "{{ csrf_token() }}"
+                        },
+                        body: JSON.stringify({text: text})
+                    })
+                        .then(function (r) { return r.json(); })
+                        .then(function (d) {
+                            if (d.status === 'OK') {
+                                chatInput.value = '';
+                                publicChatPoll();
+                            } else {
+                                publicChatShowError(chatErrorMessages[d.status] || chatErrorGeneric);
+                            }
+                        })
+                        .catch(function () {
+                            publicChatShowError(chatErrorGeneric);
+                        });
+                });
+
+                setInterval(publicChatPoll, 20000);
+            })();
+        </script>
+
     <div id="inhalt">
         <div id="planet" style="background-image:url({{ asset('img/headers/overview/' . $header_filename) }}.jpg);">
 
@@ -385,137 +517,6 @@
             </div>
         </div>
 
-        {{-- Public universe chat (fork-original, best-effort, NOT documented upstream).
-             Full middle-column width, scrollable window of the last 3 days. --}}
-        <style>
-            .publicChatBox { margin-top: 10px; }
-            .publicChatMessages { height: 250px; overflow-y: auto; font-size: 12px; line-height: 15px; padding: 3px 5px; }
-            .publicChatEntry { padding: 2px 0; word-wrap: break-word; }
-            .publicChatTime { color: #777777; font-size: 11px; }
-            .publicChatSender { color: #9acf3d; font-weight: bold; }
-            .publicChatSystem .publicChatSender { color: #ff6a00; }
-            .publicChatSystem .publicChatText { color: #cccccc; }
-            .publicChatForm { display: flex; gap: 4px; padding: 4px 5px; }
-            .publicChatInput { flex: 1; }
-            .publicChatError { color: #ff6a00; font-size: 11px; padding: 0 5px 4px; }
-        </style>
-        <div class="content-box-s publicChatBox">
-            <div class="header"><h3>{{ __('t_ingame.public_chat.title') }}</h3></div>
-            <div class="content">
-                <div id="publicChatMessages" class="publicChatMessages">
-                    @foreach ($publicChatMessages as $publicChatMessage)
-                        @php $publicChatCreatedAt = $publicChatMessage->created_at; @endphp
-                        <div class="publicChatEntry{{ $publicChatMessage->sender_id === null ? ' publicChatSystem' : '' }}{{ $publicChatMessage->sender_id === (int) auth()->id() ? ' publicChatOwn' : '' }}">
-                            <span class="publicChatTime">{{ $publicChatCreatedAt === null ? '' : $publicChatCreatedAt->format($publicChatCreatedAt->isToday() ? 'H:i' : 'd.m H:i') }}</span>
-                            <span class="publicChatSender">{{ $publicChatMessage->sender?->username ?? ($publicChatMessage->sender_name ?? '?') }}</span>
-                            <span class="publicChatText">{{ $publicChatMessage->message }}</span>
-                        </div>
-                    @endforeach
-                </div>
-                <form id="publicChatForm" class="publicChatForm" autocomplete="off">
-                    <input type="text" id="publicChatInput" class="publicChatInput" maxlength="200" placeholder="{{ __('t_ingame.public_chat.placeholder') }}">
-                    <button type="submit" class="publicChatSend">{{ __('t_ingame.public_chat.send') }}</button>
-                </form>
-                <div id="publicChatError" class="publicChatError" style="display: none;"></div>
-            </div>
-            <div class="footer"></div>
-        </div>
-        <script type="text/javascript">
-            (function () {
-                var chatForm = document.getElementById('publicChatForm');
-                if (chatForm === null) {
-                    return;
-                }
-                var chatList = document.getElementById('publicChatMessages');
-                var chatInput = document.getElementById('publicChatInput');
-                var chatError = document.getElementById('publicChatError');
-                var chatErrorMessages = {
-                    TEXT_TOO_LONG: "{{ __('t_ingame.public_chat.error_too_long') }}",
-                    TEXT_TOO_FAST: "{{ __('t_ingame.public_chat.error_too_fast') }}",
-                    TEXT_EMPTY: "{{ __('t_ingame.public_chat.error_empty') }}"
-                };
-                var chatErrorGeneric = "{{ __('t_ingame.public_chat.error_generic') }}";
-
-                function publicChatShowError(text) {
-                    chatError.textContent = text;
-                    chatError.style.display = 'block';
-                    setTimeout(function () {
-                        chatError.style.display = 'none';
-                    }, 4000);
-                }
-
-                function publicChatPad(n) {
-                    return ('0' + n).slice(-2);
-                }
-
-                function publicChatFormatTime(timestamp) {
-                    var d = new Date(timestamp * 1000);
-                    var time = publicChatPad(d.getHours()) + ':' + publicChatPad(d.getMinutes());
-                    var now = new Date();
-                    if (d.toDateString() === now.toDateString()) {
-                        return time;
-                    }
-                    return publicChatPad(d.getDate()) + '.' + publicChatPad(d.getMonth() + 1) + ' ' + time;
-                }
-
-                function publicChatRender(entries) {
-                    chatList.innerHTML = '';
-                    for (var i = 0; i < entries.length; i++) {
-                        var entry = entries[i];
-                        var div = document.createElement('div');
-                        div.className = 'publicChatEntry' + (entry.system ? ' publicChatSystem' : '') + (entry.own ? ' publicChatOwn' : '');
-                        // entry.text is server-side escaped; time and sender go in via textContent.
-                        div.innerHTML = '<span class="publicChatTime"></span> <span class="publicChatSender"></span> <span class="publicChatText">' + entry.text + '</span>';
-                        div.children[0].textContent = publicChatFormatTime(entry.date);
-                        div.children[1].textContent = entry.sender;
-                        chatList.appendChild(div);
-                    }
-                    chatList.scrollTop = chatList.scrollHeight;
-                }
-
-                function publicChatPoll() {
-                    fetch("{{ route('chat.public.history') }}", {headers: {'Accept': 'application/json'}})
-                        .then(function (r) { return r.json(); })
-                        .then(function (d) {
-                            if (d && d.status === 'OK') {
-                                publicChatRender(d.chatItems);
-                            }
-                        })
-                        .catch(function () {});
-                }
-
-                chatForm.addEventListener('submit', function (e) {
-                    e.preventDefault();
-                    var text = chatInput.value.trim();
-                    if (text === '') {
-                        return;
-                    }
-                    fetch("{{ route('chat.public.send') }}", {
-                        method: 'POST',
-                        headers: {
-                            'Content-Type': 'application/json',
-                            'Accept': 'application/json',
-                            'X-CSRF-TOKEN': "{{ csrf_token() }}"
-                        },
-                        body: JSON.stringify({text: text})
-                    })
-                        .then(function (r) { return r.json(); })
-                        .then(function (d) {
-                            if (d.status === 'OK') {
-                                chatInput.value = '';
-                                publicChatPoll();
-                            } else {
-                                publicChatShowError(chatErrorMessages[d.status] || chatErrorGeneric);
-                            }
-                        })
-                        .catch(function () {
-                            publicChatShowError(chatErrorGeneric);
-                        });
-                });
-
-                setInterval(publicChatPoll, 20000);
-            })();
-        </script>
     </div>
 @endsection
 

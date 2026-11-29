@@ -446,8 +446,9 @@ conversation lists or unread counts). Announcements post under the
 (reuses the `chatsend` throttle, 200-char cap, 3s per-player min interval
 via `ChatService::canSendPublicMessage`); history `GET /chat/public/history`;
 overview widget polls every 20s with inline vanilla JS (no npm build).
-The panel spans the full middle-column width (sibling of the production
-boxes, same width class world as the events list), is a fixed-height
+The panel spans the full middle-column width and sits directly under the
+events box (above the planet header/production boxes), as a fixed-height
+
 scrollable window (250px) showing messages up to 3 days old, each with a
 timestamp (HH:MM for today, dd.MM HH:MM for older; JS mirrors it).
 

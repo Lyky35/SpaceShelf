@@ -30,6 +30,17 @@ class PublicChatTest extends IsolatedAccountTestCase
         $response->assertStatus(200);
         $response->assertSee('Universe chat');
         $response->assertSee('publicChatForm');
+
+        // The chat must sit directly under the events box, above the page body.
+        $html = (string) $response->getContent();
+        $eventsPos = strpos($html, 'id="eventboxContent"');
+        $chatPos = strpos($html, 'publicChatBox');
+        $bodyPos = strpos($html, 'id="inhalt"');
+        $this->assertIsInt($eventsPos);
+        $this->assertIsInt($chatPos);
+        $this->assertIsInt($bodyPos);
+        $this->assertLessThan($chatPos, $eventsPos);
+        $this->assertLessThan($bodyPos, $chatPos);
     }
 
     /**
