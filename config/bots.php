@@ -318,6 +318,26 @@ return [
             // Maximum fleet-save missions dispatched per heartbeat.
             'actions_per_visit' => 1,
         ],
+
+        // Fork-original diplomacy layer (best-effort, NOT documented
+        // upstream): neutral/war states between account pairs, declared
+        // after attacks and honoured by the war policy's targeting.
+        'diplomacy' => [
+            // Chance the attacked side declares war after the attacker WON
+            // (their fleet came back as the clear victor).
+            'declare_chance_win' => 0.8,
+
+            // Chance the attacked side declares war after a FAILED attack.
+            'declare_chance_loss' => 0.5,
+
+            // Declared wars last this many days, then the scheduler resets
+            // the pair to neutral. Wars are locked for the full duration.
+            'war_days' => 7,
+
+            // Recently-attacked retarget cooldown applied to war partners
+            // instead of the regular `attack.cooldown_hours` window.
+            'war_retarget_hours' => 4,
+        ],
     ],
 
     'economy' => [

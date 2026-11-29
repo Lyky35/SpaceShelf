@@ -6,6 +6,7 @@ use OGame\Console\Commands\Scheduler\CleanupDestroyedPlanets;
 use OGame\Console\Commands\Scheduler\CleanupWreckFields;
 use OGame\Console\Commands\Scheduler\DarkMatterRegenerateCommand;
 use OGame\Console\Commands\Scheduler\DeleteOldMessages;
+use OGame\Console\Commands\Scheduler\ExpireDiplomacyWars;
 use OGame\Console\Commands\Scheduler\GenerateAllianceHighscores;
 use OGame\Console\Commands\Scheduler\GenerateHighscoreRanks;
 use OGame\Console\Commands\Scheduler\GenerateHighscores;
@@ -49,6 +50,9 @@ Schedule::command(CleanupDestroyedPlanets::class)->dailyAt('03:00')->withoutOver
 
 // Process Dark Matter regeneration every 5 minutes
 Schedule::command(DarkMatterRegenerateCommand::class)->everyFiveMinutes()->withoutOverlapping();
+
+// Reset diplomacy wars (fork-original 7-day declared wars) back to neutral.
+Schedule::command(ExpireDiplomacyWars::class)->everyFiveMinutes()->withoutOverlapping();
 
 // Dispatch bot player heartbeats; individual bots reschedule themselves with
 // randomized gaps so activity is naturally smeared across the day. The short
