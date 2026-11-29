@@ -98,7 +98,7 @@
         {{-- Public universe chat (fork-original, best-effort, NOT documented upstream).
              Full middle-column width, scrollable window of the last 3 days. --}}
         <style>
-            .publicChatBox { margin-top: 10px; }
+            .publicChatBox { width: 667px; margin: 10px 0 0 0; }
             .publicChatMessages { height: 250px; overflow-y: auto; font-size: 12px; line-height: 15px; padding: 3px 5px; }
             .publicChatEntry { padding: 2px 0; word-wrap: break-word; }
             .publicChatTime { color: #777777; font-size: 11px; }
@@ -109,8 +109,9 @@
             .publicChatInput { flex: 1; }
             .publicChatError { color: #ff6a00; font-size: 11px; padding: 0 5px 4px; }
         </style>
-        <div class="content-box-s publicChatBox">
-            <div class="header"><h3>{{ __('t_ingame.public_chat.title') }}</h3></div>
+        <div class="contentbox publicChatBox">
+            <div class="header"><h2>{{ __('t_ingame.public_chat.title') }}</h2></div>
+
             <div class="content">
                 <div id="publicChatMessages" class="publicChatMessages">
                     @foreach ($publicChatMessages as $publicChatMessage)
