@@ -82,6 +82,11 @@ class AttackMission extends GameMission
             return $adminCheck;
         }
 
+        // Players cannot attack members of their own alliance.
+        if ($allyCheck = $this->checkSameAllianceTarget($planet, $targetPlanet, __('You cannot attack players in your alliance!'))) {
+            return $allyCheck;
+        }
+
         // If all checks pass, the mission is possible.
         return new MissionPossibleStatus(true);
     }

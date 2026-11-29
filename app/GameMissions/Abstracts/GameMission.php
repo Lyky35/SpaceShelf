@@ -22,6 +22,7 @@ use OGame\Models\FleetUnion;
 use OGame\Models\Planet;
 use OGame\Models\Planet\Coordinate;
 use OGame\Models\Resources;
+use OGame\Services\AllianceService;
 use OGame\Services\FleetMissionService;
 use OGame\Services\FleetUnionService;
 use OGame\Services\MessageService;
@@ -539,6 +540,37 @@ abstract class GameMission
         if ($targetUser !== null && $targetUser->hasRole('admin')) {
             return new MissionPossibleStatus(false, $errorMessage);
         }
+        return null;
+    }
+
+    /**
+     * Helper method to check if target belongs to a player in the same
+     * alliance as the mission owner. Hostile missions against alliance
+     * members are barred (mirrors reported vanilla dispatch behavior).
+     *
+     * @param PlanetService $planet The origin planet.
+     * @param PlanetService|null $targetPlanet The target planet/moon.
+     * @param string $errorMessage Error message when the target is an alliance mate.
+     * @return MissionPossibleStatus|null Returns MissionPossibleStatus if same alliance, null otherwise.
+     */
+    protected function checkSameAllianceTarget(PlanetService $planet, PlanetService|null $targetPlanet, string $errorMessage): MissionPossibleStatus|null
+    {
+        // Destroyed bodies are Deep space; former owners hold no protection.
+        if ($targetPlanet === null || $targetPlanet->isDestroyed()) {
+            return null;
+        }
+
+        $originPlayerId = $planet->getPlayer()?->getId();
+        $targetPlayerId = $targetPlanet->getPlayer()?->getId();
+
+        if (
+            $originPlayerId !== null
+            && $targetPlayerId !== null
+            && app(AllianceService::class)->arePlayersInSameAlliance($originPlayerId, $targetPlayerId)
+        ) {
+            return new MissionPossibleStatus(false, $errorMessage);
+        }
+
         return null;
     }
 

@@ -80,6 +80,11 @@ class MissileMission extends GameMission
             return $adminCheck;
         }
 
+        // Players cannot missile-strike members of their own alliance.
+        if ($allyCheck = $this->checkSameAllianceTarget($planet, $targetPlanet, __('You cannot attack players in your alliance!'))) {
+            return $allyCheck;
+        }
+
         // Check if target is within missile range
         $attackerPlayer = $planet->getPlayer();
         if ($attackerPlayer === null) {

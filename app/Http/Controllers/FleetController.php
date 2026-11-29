@@ -21,6 +21,8 @@ use OGame\Models\FleetUnionInvite;
 use OGame\Models\Planet\Coordinate;
 use OGame\Models\Resources;
 use OGame\Models\User;
+use OGame\Services\AllianceService;
+use OGame\Services\BuddyService;
 use OGame\Services\CharacterClassService;
 use OGame\Services\CoordinateDistanceCalculator;
 use OGame\Services\FleetMissionService;
@@ -435,6 +437,15 @@ class FleetController extends OGameController
         $emptySystems = $coordinateDistanceCalculator->getNumEmptySystems($currentCoordinates, $targetCoordinates);
         $inactiveSystems = $coordinateDistanceCalculator->getNumInactiveSystems($currentCoordinates, $targetCoordinates);
 
+        // Real buddy / alliance evaluation for the client-side hints
+        // (previously hardcoded to true).
+        $targetIsBuddyOrAllyMember = false;
+        $targetOwnerPlayer = $targetPlanet?->getPlayer();
+        if ($targetOwnerPlayer !== null && !$targetPlanet->isDestroyed()) {
+            $targetIsBuddyOrAllyMember = app(BuddyService::class)->areBuddies($currentPlayer->getId(), $targetOwnerPlayer->getId())
+                || app(AllianceService::class)->arePlayersInSameAlliance($currentPlayer->getId(), $targetOwnerPlayer->getId());
+        }
+
         return response()->json([
             'shipsData' => $shipsData,
             'status' => $status,
@@ -443,7 +454,7 @@ class FleetController extends OGameController
             'targetInhabited' => $targetInhabited,
             'targetIsStrong' => false,
             'targetIsOutlaw' => false,
-            'targetIsBuddyOrAllyMember' => true,
+            'targetIsBuddyOrAllyMember' => $targetIsBuddyOrAllyMember,
             'targetPlayerId' => $targetPlayerId,
             'targetPlayerName' => $targetPlayerName,
             'targetPlayerColorClass' => 'active',

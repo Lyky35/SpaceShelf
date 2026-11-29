@@ -67,6 +67,11 @@ class MoonDestructionMission extends GameMission
             return new MissionPossibleStatus(false, __('You cannot destroy your own moon.'));
         }
 
+        // Moons of alliance mates cannot be destroyed.
+        if ($allyCheck = $this->checkSameAllianceTarget($planet, $targetMoon, __('You cannot attack players in your alliance!'))) {
+            return $allyCheck;
+        }
+
         // Fleet must contain at least one Deathstar
         $deathstarCount = 0;
         foreach ($units->units as $unit) {

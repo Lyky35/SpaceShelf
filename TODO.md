@@ -299,23 +299,21 @@ Impl:
 Tests: overlay render for neutral/war/allied/self/none-target cases; POST
 declares war; POST while allied rejected; locked state renders no buttons.
 
-#### D-5. Ally-attack blocking + related bug fixes (vanilla-consistent)
-Needs: "you cannot attack your allies" — currently NOT enforced
-server-side anywhere.
-Impl:
-- [ ] `AttackMission::isMissionPossible()` + `MissileMission` — reject
-      same-alliance target (new `t_ingame.fleet.err_*` key).
-- [ ] `GalaxyController::getAvailableMissions()`: hide attack link for
-      alliance members; also fix moon-destroy link `mission=>10` → 9
-      (factory maps 9=MoonDestruction).
-- [ ] `FleetController::dispatchCheckTarget()` L446: hardcoded
-      `targetIsBuddyOrAllyMember => true` → real check.
-- [ ] ACS-defend galaxy link: include alliance members (currently
-      buddies-only, L339–348) — matches `AcsDefendMission` gate.
-- [ ] missing `resources/lang/en/t_acs.php` (`FleetUnionService` refs
-      `t_acs.*` raw keys today).
-Tests: dispatch rejected vs ally; existing suites must not assume ally
-attacks succeed.
+#### D-5. Ally-attack blocking + related bug fixes (vanilla-consistent) — DONE (2026-11-29)
+Shipped: shared `GameMission::checkSameAllianceTarget()` helper (compares
+via `AllianceService::arePlayersInSameAlliance()` so no stale-model leaks;
+skips destroyed bodies), applied to `AttackMission`, `MissileMission` and
+`MoonDestructionMission` `isMissionPossible()`. The missile dispatch path
+also needed the block in `GalaxyController::missileAttack()` (it duplicates
+its own guards, never calls `MissileMission`) plus the `missileAttackLink`
+hidden for allies in `getPlanetActions()`. `getAvailableMissions()`: attack
++ moon-destroy links hidden for allies, ACS-defend link now buddy OR ally
+(matches `AcsDefendMission` gate), moon-destroy link fixed to mission id 9
+(was 10 = Missile). `FleetController::dispatchCheckTarget()`
+`targetIsBuddyOrAllyMember` now a real buddy/alliance computation.
+New `resources/lang/en/t_acs.php` with the 9 `t_acs.error_*` keys that
+`FleetUnionService`/`FleetController` referenced raw. 11 tests in
+`FleetDispatchAllianceBlockTest` + `GalaxyAllianceMissionLinksTest`.
 
 #### D-6. Alliance invitation system (player + bot usable)
 Needs: bots "send offers to join"; vanilla officer invites; currently

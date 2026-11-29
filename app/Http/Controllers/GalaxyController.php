@@ -16,6 +16,7 @@ use OGame\Models\FleetMission;
 use OGame\Models\Highscore;
 use OGame\Models\Planet;
 use OGame\Models\Planet\Coordinate;
+use OGame\Services\AllianceService;
 use OGame\Services\BuddyService;
 use OGame\Services\CharacterClassService;
 use OGame\Services\DebrisFieldService;
@@ -316,6 +317,18 @@ class GalaxyController extends OGameController
             // Skip aggressive missions (Espionage, Attack) against Legor
             $isLegor = $targetPlayer->getUsername(false) === 'Legor';
 
+            // Alliance mates: hostile dispatch is barred (mirrors reported
+            // vanilla behavior), and ACS Defend is available to them too.
+            $currentUserId = $this->playerService->getUser()->id;
+            $targetUserId = $targetPlayer->getUser()->id;
+
+            $allianceService = resolve(AllianceService::class);
+            $isBuddy = $this->buddyService->areBuddies($currentUserId, $targetUserId);
+            $isAllyMember = $allianceService->arePlayersInSameAlliance(
+                $this->playerService->getId(),
+                $targetPlayer->getId()
+            );
+
             if (!$isLegor) {
                 // Espionage (only if foreign planet and not Legor).
                 $availableMissions[] = [
@@ -327,22 +340,18 @@ class GalaxyController extends OGameController
                     'name' => __('t_ingame.fleet.mission_espionage'),
                 ];
 
-                // Attack (only if foreign planet and not Legor).
-                $availableMissions[] = [
-                    'missionType' => 1,
-                    'link' => route('fleet.index', ['galaxy' => $galaxy, 'system' => $system, 'position' => $position, 'type' => $planet->getPlanetType()->value, 'mission' => 1]),
-                    'name' => __('t_ingame.fleet.mission_attack'),
-                ];
+                // Attack (only if foreign planet, not Legor and not an alliance mate).
+                if (!$isAllyMember) {
+                    $availableMissions[] = [
+                        'missionType' => 1,
+                        'link' => route('fleet.index', ['galaxy' => $galaxy, 'system' => $system, 'position' => $position, 'type' => $planet->getPlanetType()->value, 'mission' => 1]),
+                        'name' => __('t_ingame.fleet.mission_attack'),
+                    ];
+                }
             }
 
-            // Check if target player is a buddy or ally member
-            $currentUserId = $this->playerService->getUser()->id;
-            $targetUserId = $targetPlayer->getUser()->id;
-
-            $isBuddy = $this->buddyService->areBuddies($currentUserId, $targetUserId);
-
             // ACS Defend (only if target is buddy or ally member).
-            if ($isBuddy) {
+            if ($isBuddy || $isAllyMember) {
                 $availableMissions[] = [
                     'missionType' => 5,
                     'link' => route('fleet.index', ['galaxy' => $galaxy, 'system' => $system, 'position' => $position, 'type' => $planet->getPlanetType()->value, 'mission' => 5]),
@@ -350,11 +359,12 @@ class GalaxyController extends OGameController
                 ];
             }
 
-            // Moon destruction (only if planet is a moon).
-            if ($planet->isMoon()) {
+            // Moon destruction (only if planet is a moon, and never against
+            // an alliance mate; mission id 9 = MoonDestruction, 10 is Missile).
+            if ($planet->isMoon() && !$isAllyMember) {
                 $availableMissions[] = [
-                    'missionType' => 10,
-                    'link' => route('fleet.index', ['galaxy' => $galaxy, 'system' => $system, 'position' => $position, 'type' => $planet->getPlanetType()->value, 'mission' => 10]),
+                    'missionType' => 9,
+                    'link' => route('fleet.index', ['galaxy' => $galaxy, 'system' => $system, 'position' => $position, 'type' => $planet->getPlanetType()->value, 'mission' => 9]),
                     'name' => __('t_ingame.fleet.mission_destroy_moon'),
                 ];
             }
@@ -441,7 +451,16 @@ class GalaxyController extends OGameController
             $targetCoordinate = new Coordinate($galaxy, $system, $position);
             $distance = $this->calculateSystemDistance($currentPlanet->getPlanetCoordinates(), $targetCoordinate);
 
-            if ($distance <= $missileRange) {
+            // Alliance mates cannot be missile-targeted (matches the
+            // missileAttack endpoint rejection).
+            $isAllianceMateTarget = !$planet->isDestroyed()
+                && $planet->getPlayer() !== null
+                && app(AllianceService::class)->arePlayersInSameAlliance(
+                    $this->playerService->getId(),
+                    $planet->getPlayer()->getId()
+                );
+
+            if (!$isAllianceMateTarget && $distance <= $missileRange) {
                 $canMissileAttack = true;
                 $missileAttackLink = route('galaxy.missile-attack.overlay', [
                     'galaxy' => $galaxy,
@@ -1199,6 +1218,20 @@ class GalaxyController extends OGameController
             return response()->json([
                 'success' => false,
                 'error' => __('This planet belongs to an administrator and cannot be attacked.'),
+            ], 403);
+        }
+
+        // Alliance members cannot be hit by missiles (mirrors the ally
+        // attack block in MissileMission::isMissionPossible).
+        $targetPlanetPlayer = $targetPlanet->getPlayer();
+        if (
+            !$targetPlanet->isDestroyed()
+            && $targetPlanetPlayer !== null
+            && app(AllianceService::class)->arePlayersInSameAlliance($player->getId(), $targetPlanetPlayer->getId())
+        ) {
+            return response()->json([
+                'success' => false,
+                'error' => __('You cannot attack players in your alliance!'),
             ], 403);
         }
 

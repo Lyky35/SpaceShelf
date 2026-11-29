@@ -218,11 +218,14 @@ next heartbeat if their own war state still matches.
 
 1. `t_acs.*` lang file referenced by `FleetUnionService`/`FleetController`
    doesn't exist → raw keys shown in ACS errors. Add `resources/lang/en/t_acs.php`.
+   — **fixed** (D-5, 2026-11-29).
 2. `GalaxyController` L352–357 builds the moon-destroy link with `mission=>10`
    but the factory maps 9 = MoonDestruction, 10 = Missile.
+   — **fixed** (D-5, 2026-11-29).
 3. Alliance applications tab "report" button posts `action=report` — unhandled.
 4. ACS-defend galaxy link gated on buddies only (GalaxyController L339–348)
    while `AcsDefendMission` also allows alliance members — align.
+   — **fixed** (D-5, 2026-11-29).
 
 ## 11. Phasing
 
