@@ -2,10 +2,12 @@
 
 namespace OGame\Services;
 
+use Illuminate\Database\Query\Builder as QueryBuilder;
 use Illuminate\Support\Facades\Date;
 use Illuminate\Support\Facades\DB;
 use InvalidArgumentException;
 use OGame\Bots\BotRegistry;
+use OGame\Models\User;
 
 /**
  * Records and serves the daily score snapshots behind the highscore page
@@ -47,7 +49,7 @@ class ScoreHistoryService
         'military' => 'military',
     ];
 
-    public function __construct(private BotRegistry $botRegistry)
+    public function __construct(private BotRegistry $botRegistry, private SettingsService $settingsService)
     {
     }
 
@@ -167,6 +169,7 @@ class ScoreHistoryService
         $column = self::METRICS[$metric] ?? throw new InvalidArgumentException("Unknown score history metric: {$metric}");
 
         $botIds = $this->botRegistry->botUserIds();
+        $showAdmins = $this->settingsService->highscoreAdminVisible();
 
         return $this->buildTimeline(
             'score_histories',
@@ -176,6 +179,29 @@ class ScoreHistoryService
             $column,
             $limit,
             fn (int $id): bool => in_array($id, $botIds, true),
+            // Graphs must respect the same leaderboard opt-outs as the
+            // player list: human hide_from_highscore flag, hidden bots
+            // and (unless the server setting enables it) admin accounts.
+            function (QueryBuilder $query) use ($showAdmins): void {
+                $query->where('users.hide_from_highscore', false)
+                    ->whereNotExists(function ($sub) {
+                        $sub->select(DB::raw(1))
+                            ->from('bots')
+                            ->whereColumn('bots.user_id', 'users.id')
+                            ->where('bots.hide_from_highscore', true);
+                    });
+
+                if (!$showAdmins) {
+                    $query->whereNotExists(function ($sub) {
+                        $sub->select(DB::raw(1))
+                            ->from('model_has_roles')
+                            ->join('roles', 'roles.id', '=', 'model_has_roles.role_id')
+                            ->whereColumn('model_has_roles.model_id', 'users.id')
+                            ->where('model_has_roles.model_type', User::class)
+                            ->where('roles.name', 'admin');
+                    });
+                }
+            },
         );
     }
 
@@ -221,6 +247,7 @@ class ScoreHistoryService
         string $column,
         int $limit,
         callable $isBot,
+        callable|null $subjectFilter = null,
     ): array {
         $latestDate = DB::table($historyTable)->max('date');
         if ($latestDate === null) {
@@ -229,13 +256,18 @@ class ScoreHistoryService
 
         $dates = DB::table($historyTable)->distinct()->orderBy('date')->pluck('date')->all();
 
-        $topSubjects = DB::table($historyTable)
+        $topSubjectsQuery = DB::table($historyTable)
             ->join($subjectTable, "{$subjectTable}.id", '=', "{$historyTable}.{$subjectIdColumn}")
             ->where("{$historyTable}.date", $latestDate)
             ->orderByDesc("{$historyTable}.{$column}")
             ->limit($limit)
-            ->select("{$subjectTable}.id", "{$subjectTable}.{$nameColumn}")
-            ->get();
+            ->select("{$subjectTable}.id", "{$subjectTable}.{$nameColumn}");
+
+        if ($subjectFilter !== null) {
+            $subjectFilter($topSubjectsQuery);
+        }
+
+        $topSubjects = $topSubjectsQuery->get();
 
         $history = DB::table($historyTable)
             ->whereIn($subjectIdColumn, $topSubjects->pluck('id'))

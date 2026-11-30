@@ -6,7 +6,11 @@ use Illuminate\Support\Facades\Date;
 use Illuminate\Support\Facades\DB;
 use OGame\Models\AllianceHighscore;
 use OGame\Models\Highscore;
+use OGame\Models\User;
 use OGame\Services\AllianceService;
+use OGame\Services\InitialUserDataService;
+use OGame\Services\ScoreHistoryService;
+use OGame\Services\SettingsService;
 use Tests\IsolatedAccountTestCase;
 
 /**
@@ -133,5 +137,64 @@ class ScoreHistoryTest extends IsolatedAccountTestCase
         $response = $this->get('/highscore?searchRelId=' . $this->currentUserId);
         $response->assertStatus(200);
         $response->assertSee('var userWantsFocus = true');
+    }
+
+    /**
+     * Fixture player with planets/tech plus a highscore row, so the
+     * snapshot command includes them.
+     */
+    private function createSnapshottedPlayer(int $points): User
+    {
+        $user = User::factory()->create();
+        resolve(InitialUserDataService::class)->createFor($user);
+
+        Highscore::updateOrCreate(['player_id' => $user->id], [
+            'general' => $points,
+            'general_rank' => 97,
+            'economy_rank' => 97,
+            'military_rank' => 97,
+            'research_rank' => 97,
+        ]);
+
+        return $user;
+    }
+
+    /**
+     * @return array<int, string> series names of the general player timeline
+     */
+    private function timelineNames(): array
+    {
+        return array_column(resolve(ScoreHistoryService::class)->scoreTimeline(15, 'general')['series'], 'name');
+    }
+
+    public function testScoreTimelineRespectsLeaderboardOptOuts(): void
+    {
+        $hidden = $this->createSnapshottedPlayer(9000);
+        $visible = $this->createSnapshottedPlayer(8000);
+
+        DB::table('users')->where('id', $hidden->id)->update(['hide_from_highscore' => true]);
+
+        $this->artisan('spaceshelf:scheduler:record-score-history');
+
+        $names = $this->timelineNames();
+        $this->assertContains($visible->username, $names, 'Normal player must be graphed');
+        $this->assertNotContains($hidden->username, $names, 'Opted-out player must not be graphed');
+    }
+
+    public function testScoreTimelineFollowsAdminVisibilitySetting(): void
+    {
+        $admin = $this->createSnapshottedPlayer(9500);
+        $admin->assignRole('admin');
+
+        $settings = resolve(SettingsService::class);
+
+        // Default (admins hidden from highscores) must also hide them from graphs.
+        $this->assertSame(false, $settings->highscoreAdminVisible());
+        $this->artisan('spaceshelf:scheduler:record-score-history');
+        $this->assertNotContains($admin->username, $this->timelineNames());
+
+        // Enabling the setting brings the admin back into the graphs.
+        $settings->set('highscore_admin_visible', 1);
+        $this->assertContains($admin->username, $this->timelineNames());
     }
 }
