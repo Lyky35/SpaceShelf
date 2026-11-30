@@ -32,6 +32,27 @@ use Tests\IsolatedAccountTestCase;
 class BotWarAITest extends IsolatedAccountTestCase
 {
     /**
+     * The human-mistake dice (forgetful spy visits, random probe sizing,
+     * fuzzy refresh deadlines, score-biased scan order, overconfident
+     * raids, aged-intel misreads) must not silently perturb the textbook
+     * behaviour the suite's baseline tests assert. The mistake-specific
+     * tests opt their dice back in per test.
+     */
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        config([
+            'bots.war.spy.forget_chance' => 0.0,
+            'bots.war.spy.probe_choices' => [2 => 100],
+            'bots.war.spy.ttl_jitter' => 0.0,
+            'bots.war.spy.scan_score_bias' => false,
+            'bots.war.attack.gamble_chance' => 0.0,
+            'bots.war.attack.intel_drift' => 0.0,
+        ]);
+    }
+
+    /**
      * Create one bot with the given profile and return it.
      */
     private function createBot(string $profile): Bot
@@ -179,8 +200,10 @@ class BotWarAITest extends IsolatedAccountTestCase
     /**
      * Fake a fresh espionage report the bot owns: reports are owned through
      * the delivered message, exactly like the real spy mission creates them.
+     * $ships/$defense model which intel tiers the probe actually revealed;
+     * raid sims see these numbers (age-fuzzed), never the live planet.
      */
-    private function createSpyIntel(PlayerService $spy, PlanetService $target, array $resources): void
+    private function createSpyIntel(PlayerService $spy, PlanetService $target, array $resources, array|null $ships = [], array|null $defense = []): void
     {
         $coords = $target->getPlanetCoordinates();
         $targetUserId = $target->getPlayer()?->getId();
@@ -196,8 +219,8 @@ class BotWarAITest extends IsolatedAccountTestCase
             'debris' => ['metal' => 0, 'crystal' => 0, 'deuterium' => 0],
             'buildings' => [],
             'research' => [],
-            'ships' => [],
-            'defense' => [],
+            'ships' => $ships,
+            'defense' => $defense,
             'player_info' => [],
         ]);
 
@@ -417,14 +440,17 @@ class BotWarAITest extends IsolatedAccountTestCase
 
         $this->setScore((int) $bot->user_id, 50000);
         $this->setScore($targetUserId, 50000);
+        // The 2000 fighters were revealed by the report — the raid sim now
+        // fights the intel, so the soft target has to be soft in the report.
         $this->createSpyIntel($player, $target, [
             'metal' => 150000,
             'crystal' => 90000,
             'deuterium' => 0,
-        ]);
+        ], ['light_fighter' => 2000]);
 
         $home = $this->homePlanet($player);
         $this->setPlanetLevel($home, 'missile_silo', 4);
+
         $player->setResearchLevel('impulse_drive', 5);
         $home->addUnit('light_fighter', 200);
         $home->addUnit('interplanetary_missile', 10);
@@ -825,5 +851,250 @@ class BotWarAITest extends IsolatedAccountTestCase
                 ->count(),
             'A failed attempt roll must leave the fleet sitting in the harbor.',
         );
+    }
+
+    /**
+     * Raid sims are intel-bound: a base bristling with live defenses whose
+     * fresh report shows an open door still gets raided — the bot has no
+     * way to know what the database knows.
+     */
+    public function testRaidBlindsidedByDefensesItNeverSpied(): void
+    {
+        $this->forceRaidRoll();
+
+        $bot = $this->createBot('general');
+        $player = $this->reloadPlayer($bot);
+
+        [$target, $targetUserId] = $this->createForeignTarget($player);
+        $target->addResources(new Resources(150000, 90000, 0, 0));
+        $target->addUnit('light_fighter', 2000);
+
+        $this->setScore((int) $bot->user_id, 50000);
+        $this->setScore($targetUserId, 50000);
+        $this->createSpyIntel($player, $target, [
+            'metal' => 150000,
+            'crystal' => 90000,
+            'deuterium' => 0,
+        ]);
+
+        $home = $this->homePlanet($player);
+        $home->addUnit('light_fighter', 200);
+        $home->addResources(new Resources(0, 0, 100000, 0));
+
+        $this->playOnce($bot);
+
+        $coords = $target->getPlanetCoordinates();
+        $mission = FleetMission::where('user_id', $bot->user_id)
+            ->where('mission_type', 1)
+            ->where('galaxy_to', $coords->galaxy)
+            ->where('system_to', $coords->system)
+            ->where('position_to', $coords->position)
+            ->first();
+
+        $this->assertNotNull($mission, 'The sim fights the report — the raid walks into the unreported wall.');
+    }
+
+    /**
+     * The mirror image: a live softie whose report shows a wall of fighters
+     * must NOT be attacked — the sim never peeks at the empty real base.
+     */
+    public function testRaidStandsDownAgainstADeadlyReport(): void
+    {
+        $this->forceRaidRoll();
+
+        $bot = $this->createBot('general');
+        $player = $this->reloadPlayer($bot);
+
+        [$target, $targetUserId] = $this->createForeignTarget($player);
+        $target->addResources(new Resources(150000, 90000, 0, 0));
+
+        $this->setScore((int) $bot->user_id, 50000);
+        $this->setScore($targetUserId, 50000);
+        $this->createSpyIntel($player, $target, [
+            'metal' => 150000,
+            'crystal' => 90000,
+            'deuterium' => 0,
+        ], ['light_fighter' => 3000]);
+
+        $home = $this->homePlanet($player);
+        $home->addUnit('light_fighter', 200);
+        $home->addResources(new Resources(0, 0, 100000, 0));
+
+        $this->playOnce($bot);
+
+        $coords = $target->getPlanetCoordinates();
+        $this->assertSame(
+            0,
+            FleetMission::where('user_id', $bot->user_id)
+                ->where('mission_type', 1)
+                ->where('galaxy_to', $coords->galaxy)
+                ->where('system_to', $coords->system)
+                ->where('position_to', $coords->position)
+                ->count(),
+            'A wall in the report must scare the sim even when the real base is empty.',
+        );
+    }
+
+    /**
+     * Overconfidence dice: with the gamble forced, the bot attacks even a
+     * report it just lost every simulation against.
+     */
+    public function testOverconfidentGambleAttacksDespiteLosingSims(): void
+    {
+        $this->forceRaidRoll();
+        config(['bots.war.attack.gamble_chance' => 1.0]);
+
+        $bot = $this->createBot('general');
+        $player = $this->reloadPlayer($bot);
+
+        [$target, $targetUserId] = $this->createForeignTarget($player);
+        $target->addResources(new Resources(150000, 90000, 0, 0));
+
+        $this->setScore((int) $bot->user_id, 50000);
+        $this->setScore($targetUserId, 50000);
+        $this->createSpyIntel($player, $target, [
+            'metal' => 150000,
+            'crystal' => 90000,
+            'deuterium' => 0,
+        ], ['light_fighter' => 3000]);
+
+        $home = $this->homePlanet($player);
+        $home->addUnit('light_fighter', 200);
+        $home->addResources(new Resources(0, 0, 100000, 0));
+
+        $this->playOnce($bot);
+
+        $coords = $target->getPlanetCoordinates();
+        $mission = FleetMission::where('user_id', $bot->user_id)
+            ->where('mission_type', 1)
+            ->where('galaxy_to', $coords->galaxy)
+            ->where('system_to', $coords->system)
+            ->where('position_to', $coords->position)
+            ->first();
+
+        $this->assertNotNull($mission, 'The forced gamble must throw the fleet anyway.');
+    }
+
+    /**
+     * A report that never reached the ships/defense tier falls back to the
+     * score-eyeballed guess — the raid proceeds instead of stalling.
+     */
+    public function testRaidEyeballsTargetWithoutDefenseIntel(): void
+    {
+        $this->forceRaidRoll();
+
+        $bot = $this->createBot('general');
+        $player = $this->reloadPlayer($bot);
+
+        [$target, $targetUserId] = $this->createForeignTarget($player);
+        $target->addResources(new Resources(150000, 90000, 0, 0));
+
+        $this->setScore((int) $bot->user_id, 50000);
+        $this->setScore($targetUserId, 50000);
+        $this->createSpyIntel($player, $target, [
+            'metal' => 150000,
+            'crystal' => 90000,
+            'deuterium' => 0,
+        ], null, null);
+
+        $home = $this->homePlanet($player);
+        $home->addUnit('light_fighter', 200);
+        $home->addResources(new Resources(0, 0, 100000, 0));
+
+        $this->playOnce($bot);
+
+        $coords = $target->getPlanetCoordinates();
+        $mission = FleetMission::where('user_id', $bot->user_id)
+            ->where('mission_type', 1)
+            ->where('galaxy_to', $coords->galaxy)
+            ->where('system_to', $coords->system)
+            ->where('position_to', $coords->position)
+            ->first();
+
+        $this->assertNotNull($mission, 'No defense tier means the eyeball guess, not a stalled decision.');
+    }
+
+    public function testSpyVisitCanBeForgotten(): void
+    {
+        config(['bots.war.spy.forget_chance' => 1.0]);
+
+        $bot = $this->createBot('general');
+        $player = $this->reloadPlayer($bot);
+        $player->setResearchLevel('espionage_technology', 3);
+
+        [$target] = $this->createForeignTarget($player);
+        $this->setScore((int) $bot->user_id, 50000);
+        $this->setScore((int) $target->getPlayer()?->getId(), 50000);
+
+        $home = $this->homePlanet($player);
+        $home->addUnit('espionage_probe', 4);
+
+        $this->playOnce($bot);
+
+        $this->assertSame(
+            0,
+            FleetMission::where('user_id', $bot->user_id)->where('mission_type', 6)->count(),
+            'A forced forget roll must skip the scouting visit entirely.',
+        );
+    }
+
+    public function testProbePayloadIsCappedByActualStock(): void
+    {
+        config(['bots.war.spy.probe_choices' => [3 => 100]]);
+
+        $bot = $this->createBot('general');
+        $player = $this->reloadPlayer($bot);
+        $player->setResearchLevel('espionage_technology', 3);
+
+        [$target] = $this->createForeignTarget($player);
+        $this->setScore((int) $bot->user_id, 50000);
+        $this->setScore((int) $target->getPlayer()?->getId(), 50000);
+
+        $home = $this->homePlanet($player);
+        $home->addUnit('espionage_probe', 2);
+
+        $this->playOnce($bot);
+
+        $coords = $target->getPlanetCoordinates();
+        $mission = FleetMission::where('user_id', $bot->user_id)
+            ->where('mission_type', 6)
+            ->where('galaxy_to', $coords->galaxy)
+            ->where('system_to', $coords->system)
+            ->where('position_to', $coords->position)
+            ->first();
+
+        $this->assertNotNull($mission);
+        $this->assertSame(2, (int) $mission->espionage_probe, 'Wanted 3 probes, ships the 2 in the hangar.');
+    }
+
+    public function testSpyPreferRicherNeighbour(): void
+    {
+        config(['bots.war.spy.scan_score_bias' => true]);
+
+        $bot = $this->createBot('general');
+        $player = $this->reloadPlayer($bot);
+        $player->setResearchLevel('espionage_technology', 3);
+        $this->setScore((int) $bot->user_id, 50000);
+
+        [$poor] = $this->createForeignTarget($player);
+        $this->setScore((int) $poor->getPlayer()?->getId(), 20000, 50);
+
+        [$rich] = $this->createForeignTarget($player);
+        $this->setScore((int) $rich->getPlayer()?->getId(), 100000, 40);
+
+        $home = $this->homePlanet($player);
+        $home->addUnit('espionage_probe', 4);
+
+        $this->playOnce($bot);
+
+        $richCoords = $rich->getPlanetCoordinates();
+        $mission = FleetMission::where('user_id', $bot->user_id)
+            ->where('mission_type', 6)
+            ->where('galaxy_to', $richCoords->galaxy)
+            ->where('system_to', $richCoords->system)
+            ->where('position_to', $richCoords->position)
+            ->first();
+
+        $this->assertNotNull($mission, 'The scan queue must eye the rich neighbour first.');
     }
 }

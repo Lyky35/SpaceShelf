@@ -220,7 +220,19 @@ direct query). Defense budget = `min(wealth×p_defense, expected raid value × k
 - Cross-galaxy: only for `explorer` personality with huge D/A reserves (long trips).
 
 ### 4. Espionage scouting loop
+
+> **Implemented 2026-11-30** (`WarPolicy::spy()`), humanized: weighted probe
+> sizing (`spy.probe_choices` 1/2/3 for peek/ship-list/defense tiers, capped
+> by actual stock), fuzzy refresh deadlines (`intel_ttl_hours` ± `ttl_jitter`),
+> 10 % "forgot to scout" visits, scan radius 5 systems and a score-biased scan
+> order (rich neighbours first, war partners always ahead). Raid sims are
+> intel-bound as described below: they fight the latest report (unit counts
+> misread by `attack.intel_drift` scaled by report age; score-eyeballed
+> defense guess when the report never reached the ships/defense tier) plus an
+> `attack.gamble_chance` overconfidence roll — never the live base.
+
 - Continuous target list generation: `TargetScout`:
+
   1. neighbors (same system, distance ≤ 3),
   2. recent highscore entrants with similar score (±1 tier),
   3. re-scan own cached intel when older than `intel_ttl` (default 24 h).

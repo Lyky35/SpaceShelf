@@ -35,6 +35,7 @@ use OGame\Services\ObjectService;
 use OGame\Services\PlanetService;
 use OGame\Services\PlayerService;
 use OGame\Services\SettingsService;
+use RuntimeException;
 use Throwable;
 
 /**
@@ -414,16 +415,30 @@ final class WarPolicy
             return 0;
         }
 
-        $probesPerMission = (int) config('bots.war.spy.probes_per_mission', 2);
+        // Humans forget the daily probe ping; the scouting loop is a habit,
+        // not a metronome.
+        if (random_int(1, 100) <= (int) round((float) config('bots.war.spy.forget_chance', 0.1) * 100)) {
+            return 0;
+        }
+
         $maxMissions = (int) config('bots.war.spy.actions_per_visit', 1);
         $ttlSeconds = (int) config('bots.war.spy.intel_ttl_hours', 12) * 3600;
+        $ttlJitter = max(0.0, (float) config('bots.war.spy.ttl_jitter', 0.25));
         $now = (int) Date::now()->timestamp;
+
+        // Human probe sizing: not always the textbook two — a lone ping for
+        // a resources peek, three when the guns matter, and when the stock
+        // is thin the brain just ships whatever is in the hangar.
+        $desiredProbes = $this->weightedChoice(
+            (array) config('bots.war.spy.probe_choices', [1 => 15, 2 => 55, 3 => 30]),
+            2,
+        );
 
         $launch = null;
         $probeCount = 0;
         foreach ($snapshot->planets as $planet) {
             $probes = $planet->getShipUnits()->getAmountByMachineName('espionage_probe');
-            if ($probes >= $probesPerMission && $probes > $probeCount) {
+            if ($probes >= 1 && $probes > $probeCount) {
                 $probeCount = $probes;
                 $launch = $planet;
             }
@@ -433,10 +448,17 @@ final class WarPolicy
             return 0;
         }
 
+        $probePayload = min($desiredProbes, $probeCount);
+
         $probeObject = ObjectService::getUnitObjectByMachineName('espionage_probe');
         $missions = 0;
 
-        foreach ($this->scanTargets($snapshot) as $target) {
+        $targets = $this->scanTargets($snapshot);
+        if (config('bots.war.spy.scan_score_bias', true)) {
+            $targets = $this->prioritizeRichTargets($targets);
+        }
+
+        foreach ($targets as $target) {
             if ($missions >= $maxMissions) {
                 break;
             }
@@ -448,12 +470,17 @@ final class WarPolicy
             $intel = $this->latestIntel($snapshot->player, $target->coordinate);
             $intelDate = $intel?->created_at;
             $intelAge = $intelDate === null ? null : (int) $intelDate->getTimestamp();
-            if ($intel !== null && $intelAge !== null && $now - $intelAge < $ttlSeconds) {
-                continue;
+            if ($intel !== null && $intelAge !== null) {
+                // Refresh deadline itself is fuzzy (+/- ttl_jitter): different
+                // coordinates get re-scanned on different moods.
+                $jitter = mt_rand((int) round(100 - $ttlJitter * 100), (int) round(100 + $ttlJitter * 100));
+                if ($now - $intelAge < (int) round($ttlSeconds * $jitter / 100)) {
+                    continue;
+                }
             }
 
             $units = new UnitCollection();
-            $units->addUnit($probeObject, $probesPerMission);
+            $units->addUnit($probeObject, $probePayload);
 
             if (
                 $this->dispatchMission($launch, self::MISSION_TYPE_ESPIONAGE, $target->coordinate, PlanetType::Planet, $units)
@@ -677,6 +704,18 @@ final class WarPolicy
 
             $simulatedTargets++;
 
+            // Intel-bound combat picture: the sim fights what the latest
+            // report showed (fuzzed by report age), not the live base.
+            $intel = $this->latestIntel($player, $target->coordinate);
+            if ($intel === null) {
+                continue;
+            }
+            $intelFleet = $this->intelDefenderFleet($targetPlanet, $intel, $now);
+
+            // One overconfidence roll per target: when every sim says no,
+            // the bot sometimes attacks anyway — humans miscalculate.
+            $gamble = random_int(1, 100) <= (int) round((float) config('bots.war.attack.gamble_chance', 0.08) * 100);
+
             $launched = false;
             $undefendable = false;
             // fleet_fractions is ordered smallest first: the last entry is
@@ -693,16 +732,23 @@ final class WarPolicy
                 }
 
                 if (
-                    $this->battleWinChance($targetPlanet, [$this->attackerFleet($player, $units)], $samples) < $minWin
+                    $this->battleWinChance($targetPlanet, [$this->attackerFleet($player, $units)], $samples, $intelFleet) < $minWin
                 ) {
-                    // Try a bigger fleet; only when even the biggest one
-                    // loses is the target undefendable — remember it as a
-                    // soft target for the missile volley.
-                    if ($fractionKey === $largestFractionKey) {
-                        $undefendable = true;
-                    }
+                    if ($gamble) {
+                        // Overconfidence dice fired: ignore the simulation
+                        // and send this fraction anyway — the launch below
+                        // proceeds as if the sims had agreed.
+                        $gamble = false;
+                    } else {
+                        // Try a bigger fleet; only when even the biggest one
+                        // loses is the target undefendable — remember it as a
+                        // soft target for the missile volley.
+                        if ($fractionKey === $largestFractionKey) {
+                            $undefendable = true;
+                        }
 
-                    continue;
+                        continue;
+                    }
                 }
 
                 // Cargo ships ride along to load the loot the battle engine
@@ -931,7 +977,7 @@ final class WarPolicy
      *
      * @param array<int, AttackerFleet> $attackers
      */
-    private function battleWinChance(PlanetService $defender, array $attackers, int $samples): float
+    private function battleWinChance(PlanetService $defender, array $attackers, int $samples, DefenderFleet|null $intelFleet = null): float
     {
         $defenderPlayer = $defender->getPlayer();
         if ($defenderPlayer === null) {
@@ -952,7 +998,7 @@ final class WarPolicy
                 $engine = new PhpBattleEngine(
                     $attackers,
                     $defender,
-                    [DefenderFleet::fromPlanet($defender)],
+                    [$intelFleet ?? DefenderFleet::fromPlanet($defender)],
                     resolve(SettingsService::class),
                 );
 
@@ -1095,6 +1141,127 @@ final class WarPolicy
         usort($targets, static fn (WarTarget $a, WarTarget $b): int => (int) $b->war <=> (int) $a->war);
 
         return $targets;
+    }
+
+    /**
+     * Weighted pick from a [value => weight] config map.
+     */
+    private function weightedChoice(array $choices, int $fallback): int
+    {
+        $total = array_sum($choices);
+        if ($total <= 0) {
+            return $fallback;
+        }
+
+        $roll = random_int(1, $total);
+        foreach ($choices as $value => $weight) {
+            $roll -= (int) $weight;
+            if ($roll <= 0) {
+                return (int) $value;
+            }
+        }
+
+        return $fallback;
+    }
+
+    /**
+     * Spy queue ordering: war partners stay at the front, the rest gets a
+     * greedy re-rank by target score times a fat random factor — bots
+     * probe the rich neighbours first, but never as a deterministic crawl.
+     *
+     * @param array<int, WarTarget> $targets
+     * @return array<int, WarTarget>
+     */
+    private function prioritizeRichTargets(array $targets): array
+    {
+        $weights = [];
+        foreach ($targets as $index => $target) {
+            $weights[$index] = $target->generalScore * (mt_rand(50, 150) / 100);
+        }
+
+        $keys = array_keys($targets);
+        usort($keys, static function (int $a, int $b) use ($targets, $weights): int {
+            $war = (int) $targets[$b]->war <=> (int) $targets[$a]->war;
+
+            return $war !== 0 ? $war : $weights[$b] <=> $weights[$a];
+        });
+
+        return array_map(static fn (int $index) => $targets[$index], $keys);
+    }
+
+    /**
+     * The defender a raid simulation must see: our latest report of the
+     * target, never the live base (a bot that queried the database would
+     * react to defense the instant it was built — humans only know what
+     * they spied). Report counts are misread by a factor that grows with
+     * the intel's age up to the configured drift band, which is where a
+     * bot walks into a fight its intel "should" have warned about. When
+     * our best report never revealed ships/defense, fall back to the
+     * crude eyeball a human uses when attacking on feel: assume no
+     * parked fleet and estimate the battery from the target's general
+     * score.
+     */
+    private function intelDefenderFleet(PlanetService $targetPlanet, EspionageReport $intel, int $now): DefenderFleet
+    {
+        $ttlSeconds = max(1, (int) config('bots.war.spy.intel_ttl_hours', 12) * 3600);
+        $intelDate = $intel->created_at;
+        $age = $intelDate === null ? $ttlSeconds : max(0, $now - (int) $intelDate->getTimestamp());
+        $ageRatio = min(1.0, $age / $ttlSeconds);
+        $drift = max(0.0, (float) config('bots.war.attack.intel_drift', 0.35));
+
+        $defenderPlayer = $targetPlanet->getPlayer();
+        if ($defenderPlayer === null) {
+            throw new RuntimeException('Raid target lost its owner mid-decision.');
+        }
+
+        $units = new UnitCollection();
+        $ships = $intel->ships;
+        $defense = $intel->defense;
+
+        if (is_array($ships) && is_array($defense)) {
+            foreach (array_merge($ships, $defense) as $machineName => $amount) {
+                $machineName = (string) $machineName;
+
+                // Missiles never join a fleet battle — same rule the
+                // engine applies when the defender actually fights.
+                if ($machineName === 'interplanetary_missile' || $machineName === 'anti_ballistic_missile') {
+                    continue;
+                }
+
+                $misread = (int) round((int) $amount * (1 + $ageRatio * $drift * (mt_rand(-60, 120) / 100)));
+                if ($misread <= 0) {
+                    continue;
+                }
+
+                try {
+                    $units->addUnit(ObjectService::getUnitObjectByMachineName($machineName), $misread);
+                } catch (Throwable) {
+                    // Unknown or renamed machine in an old report: ignore.
+                }
+            }
+        } else {
+            $score = (int) Highscore::where('player_id', $defenderPlayer->getId())->value('general');
+            $factor = max(0.0, (float) config('bots.war.attack.intel_defense_factor', 0.3));
+            $estimatedValue = $score * $factor * (mt_rand(50, 150) / 100);
+
+            $rockets = (int) floor($estimatedValue * 0.6 / 2000);
+            $lasers = (int) floor($estimatedValue * 0.4 / 6000);
+            if ($rockets > 0) {
+                $units->addUnit(ObjectService::getUnitObjectByMachineName('rocket_launcher'), $rockets);
+            }
+            if ($lasers > 0) {
+                $units->addUnit(ObjectService::getUnitObjectByMachineName('light_laser'), $lasers);
+            }
+        }
+
+        $defenderFleet = new DefenderFleet();
+        $defenderFleet->units = $units;
+        $defenderFleet->player = $defenderPlayer;
+        $defenderFleet->fleetMissionId = 0;
+        $defenderFleet->ownerId = $defenderPlayer->getId();
+        $defenderFleet->fleetMission = null;
+
+        return $defenderFleet;
     }
 
     /**

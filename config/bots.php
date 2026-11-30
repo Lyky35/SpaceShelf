@@ -215,23 +215,39 @@ return [
             // Minimum effective espionage level to bother launching probes.
             'min_espionage_level' => 1,
 
-            // Probes per scouting mission. Two probes reveal the ship list;
-            // counter-espionage risk grows with probe count and level gap.
-            'probes_per_mission' => 2,
+            // Human probe sizing per mission, weighted lottery: a single
+            // ping for a quick resources peek, the textbook 2 for the ship
+            // list, 3 when the defense layout matters (engine tiers: 2+
+            // probes reveal ships, 3+ reveal defense — minus counter-
+            // espionage losses, so under-provisioning yields partial intel).
+            'probe_choices' => [1 => 15, 2 => 55, 3 => 30],
 
             // Keep up to this many probes in stock across all planets; the
             // brain builds them on the home planet when below target.
             'probe_stock_target' => 3,
 
-            // Re-scan coordinates whose intel is older than this (hours).
+            // Re-scan coordinates whose intel is older than this (hours);
+            // each check jitters the deadline by +/- ttl_jitter so refresh
+            // times never march on a metronome.
             'intel_ttl_hours' => 12,
+            'ttl_jitter' => 0.25,
 
             // Only consider planets within this many systems of any owned
             // planet.
-            'max_system_distance' => 3,
+            'max_system_distance' => 5,
 
             // Maximum spy missions dispatched per heartbeat.
             'actions_per_visit' => 1,
+
+            // Chance a brain visit skips scouting entirely — the loop is
+            // a habit, not a clock, and humans forget.
+            'forget_chance' => 0.10,
+
+            // Greedier scan order: rich neighbours get probed first
+            // (war partners always ahead of that, score x fat random
+            // factor inside the rest so it never becomes a deterministic
+            // rich-list crawl).
+            'scan_score_bias' => true,
         ],
 
         'loot' => [
@@ -261,9 +277,30 @@ return [
         ],
 
         'attack' => [
+            // Intel-bound battle sims: the bot fights the picture its last
+            // spy report drew, never the live base. Reports are misread by
+            // this much at most once they sit for the full TTL (unit counts
+            // fuzz up to +/- this fraction of the age ratio) — the wider
+            // band is where bots walk into fights their intel "should"
+            // have warned about, exactly like humans misreading old scans.
+            'intel_drift' => 0.35,
+
+            // When the best report never reached the ships/defense tier,
+            // the bot eyeballs the target like a human attacking on feel:
+            // no parked fleet assumed, guns estimated as
+            // target general score x this factor (spread over cheap
+            // rocket launchers and light lasers).
+            'intel_defense_factor' => 0.3,
+
+            // Chance to shrug off a losing simulation and send the strike
+            // fleet anyway — overconfidence is human. Rolled once per
+            // target per visit.
+            'gamble_chance' => 0.08,
+
             // Minimum battle-simulation win probability before committing to
             // an attack (sample-averaged, see sim_samples).
             'success_chance' => 0.7,
+
 
             // PhpBattleEngine samples per sizing attempt; combat is RNG so a
             // single sim cannot be trusted. Five samples let the win chance
