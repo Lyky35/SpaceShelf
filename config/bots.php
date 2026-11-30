@@ -94,6 +94,11 @@ return [
     'colonisation' => [
         // Maximum system distance from the home planet a bot will colonize.
         'max_system_distance' => 12,
+
+        // Chance per target search that a bot eyes another galaxy instead
+        // of its home one (kept small so local growth stays dominant and
+        // cross-galaxy bot presence stays rare/expeditionary).
+        'cross_galaxy_chance' => 0.05,
     ],
 
     // Inter-planet logistics (docs/BOT-AI-PLAN.md §5): ships resources from

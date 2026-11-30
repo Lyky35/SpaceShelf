@@ -13,8 +13,10 @@ use OGame\Models\Planet\Coordinate;
  *
  * Preferred positions: the inner ring (6-9) first, then outward toward the
  * astrophysics-gated edge positions. Systems are picked near the home planet
- * with a bias toward closer ones.
+ * with a bias toward closer ones; rarely (bots.colonisation.cross_galaxy_chance)
+ * the whole search happens in another galaxy instead.
  */
+
 final class ColonisationTargetFinder
 {
     /**
@@ -31,6 +33,7 @@ final class ColonisationTargetFinder
 
     public function __construct(
         private PlanetServiceFactory $planetServiceFactory,
+        private SettingsService $settingsService,
     ) {
     }
 
@@ -85,9 +88,26 @@ final class ColonisationTargetFinder
      */
     private function pickGalaxy(PlayerService $player, Coordinate $home): int
     {
-        // v1: bots colonize within their home galaxy only. Cross-galaxy
-        // expedition-style expansion is a later-phase personality trait.
-        return $home->galaxy;
+        // Growth stays local: bots colonize their home galaxy unless the
+        // rare expedition dice fires (bots.colonisation.cross_galaxy_chance).
+        $chance = (float) config('bots.colonisation.cross_galaxy_chance', 0.05);
+        if ($chance <= 0.0 || mt_rand(1, 10000) > (int) round($chance * 10000)) {
+            return $home->galaxy;
+        }
+
+        $maxGalaxies = $this->settingsService->numberOfGalaxies();
+        if ($maxGalaxies < 2) {
+            return $home->galaxy;
+        }
+
+        $candidates = [];
+        for ($galaxy = 1; $galaxy <= $maxGalaxies; $galaxy++) {
+            if ($galaxy !== $home->galaxy) {
+                $candidates[] = $galaxy;
+            }
+        }
+
+        return $candidates[array_rand($candidates)];
     }
 
     /**
