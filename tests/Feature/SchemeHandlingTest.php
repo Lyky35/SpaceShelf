@@ -18,11 +18,10 @@ class SchemeHandlingTest extends IsolatedAccountTestCase
      * The overview layout renders absolute route URLs (chat endpoints) which
      * are the easiest place to observe the effective generation scheme.
      */
-    private function chatUrlFromOverview(string|null $forwardedProto = null): string
-
+    private function chatUrlFromOverview(string|null $forwardedProto = null, array $extraHeaders = []): string
     {
         $headers = $forwardedProto === null ? [] : ['X-Forwarded-Proto' => $forwardedProto];
-        $response = $this->get('/overview', $headers);
+        $response = $this->get('/overview', array_merge($headers, $extraHeaders));
         $response->assertStatus(200);
 
         $html = (string) $response->getContent();
@@ -83,6 +82,24 @@ class SchemeHandlingTest extends IsolatedAccountTestCase
 
         $html = (string) $this->get('/overview')->getContent();
         $this->assertStringContainsString('var reverbScheme = ""', $html);
+    }
+
+    /**
+     * An intermediate nginx hop may overwrite X-Forwarded-Proto with its own
+     * http scheme, clobbering Cloudflare's https. The CloudflareForwardedProto
+     * middleware must restore the scheme from the surviving Cf-Visitor header.
+     */
+    public function testCloudflareVisitorRestoresStompedForwardedProto(): void
+    {
+        $headers = [
+            'Cf-Visitor' => '{"scheme":"https"}',
+            'Cf-Connecting-Ip' => '66.11.102.13',
+        ];
+
+        $this->assertSame(
+            'https://'.$this->expectedHost().'/chat/send',
+            $this->chatUrlFromOverview('http', $headers)
+        );
     }
 
     /**

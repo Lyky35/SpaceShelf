@@ -6,6 +6,7 @@ use Illuminate\Foundation\Configuration\Middleware;
 use OGame\Http\Middleware\Admin;
 use OGame\Http\Middleware\CheckBanned;
 use OGame\Http\Middleware\CheckFirstLogin;
+use OGame\Http\Middleware\CloudflareForwardedProto;
 use OGame\Http\Middleware\GlobalGame;
 use OGame\Http\Middleware\Locale;
 use OGame\Http\Middleware\ServerTiming;
@@ -33,6 +34,14 @@ return Application::configure(basePath: dirname(__DIR__))
         // treated as a literal IP pattern and never matches). Comma-separated
         // CIDRs in the env string are split by the middleware itself.
         $middleware->trustProxies(at: trim((string) env('TRUSTED_PROXIES', '*')));
+
+        // The external nginx hop may overwrite X-Forwarded-Proto with its own
+        // scheme, clobbering what Cloudflare set. Cf-Visitor/Cf-Connecting-Ip
+        // survive the hop and carry the true client scheme, so restore the
+        // proto header from them before TrustProxies consumes it. Must be
+        // prepended: global middleware (TrustProxies included) runs after
+        // prepends.
+        $middleware->prepend(CloudflareForwardedProto::class);
 
         $middleware->prepend(ServerTiming::class);
         // Locale must be APPENDED (not prepended) to the web group so that it executes
