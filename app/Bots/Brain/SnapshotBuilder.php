@@ -70,6 +70,12 @@ final class SnapshotBuilder
             }
 
             $queuedBacklog[$moon->getPlanetId()] = $this->queuedBacklog($moon->getPlanetId());
+
+            // Moons orbit their parent planet's coordinates, so the debris
+            // field there is harvestable by recyclers parked on the moon too.
+            if ($debrisFieldService->loadForCoordinates($moon->getPlanetCoordinates())) {
+                $debrisFields[$moon->getPlanetId()] = $debrisFieldService->getResources();
+            }
         }
 
         return new BrainSnapshot(

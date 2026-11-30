@@ -21,8 +21,9 @@ final readonly class BrainSnapshot
      * @param array<int, Resources> $queuedBacklog Sum of unfinished build/research/unit
      *        queue costs per owned planet or moon, keyed by planet id.
      * @param array<int, Resources> $debrisFields Debris field resources at owned
-     *        planets' coordinates, keyed by planet id. Only planets with debris
-     *        are present.
+     *        planets' and moons' coordinates, keyed by planet/moon id. Only
+     *        bodies with debris are present.
+
      */
     public function __construct(
         public PlayerService $player,

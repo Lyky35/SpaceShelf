@@ -29,6 +29,22 @@ use Tests\IsolatedAccountTestCase;
 class BotFleetGrowthTest extends IsolatedAccountTestCase
 {
     /**
+     * The recycling mistake dice and the peacetime corps build must not
+     * silently perturb this suite's deterministic baselines; the dice- and
+     * corps-specific tests live in BotRecyclerPolicyTest.
+     */
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        config([
+            'bots.recycle.forget_chance' => 0.0,
+            'bots.recycle.value_fuzz' => 0.0,
+            'bots.recycle.corps_target' => 0,
+        ]);
+    }
+
+    /**
      * Create one bot with the given profile and return it.
      */
     private function createBot(string $profile): Bot

@@ -1,0 +1,510 @@
+<?php
+
+namespace Tests\Feature\Bots;
+
+use Illuminate\Support\Facades\Artisan;
+use Illuminate\Support\Facades\Date;
+use OGame\Bots\Brain\BotBrain;
+use OGame\Bots\Brain\SnapshotBuilder;
+use OGame\Factories\PlanetServiceFactory;
+use OGame\Factories\PlayerServiceFactory;
+use OGame\Models\BattleReport;
+use OGame\Models\Bot;
+use OGame\Models\Enums\PlanetType;
+use OGame\Models\EspionageReport;
+use OGame\Models\FleetMission;
+use OGame\Models\Message;
+use OGame\Models\Planet;
+use OGame\Models\Planet\Coordinate;
+use OGame\Models\Resources;
+use OGame\Models\UnitQueue;
+use OGame\Models\User;
+use OGame\Models\UserTech;
+use OGame\Services\DebrisFieldService;
+use OGame\Services\ObjectService;
+use OGame\Services\PlanetService;
+use OGame\Services\PlayerService;
+use Tests\IsolatedAccountTestCase;
+
+/**
+ * Recycler policy (the A-F revisit): battlefield salvage runs to coordinates
+ * the bot's own reports remember, a peacetime standing corps, moon harbors,
+ * richest-field-first ordering, recyclers under fleet save, and the human
+ * mistake dice. Baseline dice are pinned off in setUp; each dice-specific
+ * test opts its die back in.
+ */
+class BotRecyclerPolicyTest extends IsolatedAccountTestCase
+{
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        config([
+            'bots.recycle.forget_chance' => 0.0,
+            'bots.recycle.value_fuzz' => 0.0,
+            'bots.recycle.corps_target' => 0,
+            'bots.war.raid_probability_scale' => 0.0,
+        ]);
+    }
+
+    private function createBot(string $profile): Bot
+    {
+        $this->assertSame(0, Artisan::call('spaceshelf:bot:create', ['--count' => 1, '--profile' => $profile]));
+
+        $bot = Bot::orderByDesc('id')->firstOrFail();
+
+        $personality = $bot->personality;
+        $personality['habits'] = [];
+        $bot->personality = $personality;
+        $bot->save();
+
+        return $bot;
+    }
+
+    private function reloadPlayer(Bot $bot): PlayerService
+    {
+        return resolve(PlayerServiceFactory::class)->make($bot->user_id, true);
+    }
+
+    private function playOnce(Bot $bot): int
+    {
+        $player = $this->reloadPlayer($bot);
+
+        $player->update();
+        foreach ($player->planets->allPlanets() as $planet) {
+            $planet->update();
+        }
+
+        return resolve(BotBrain::class)->play(
+            resolve(SnapshotBuilder::class)->build($player),
+            $bot->personalityObject(),
+        );
+    }
+
+    private function homePlanet(PlayerService $player): PlanetService
+    {
+        $home = $player->planets->first();
+        $this->assertNotNull($home);
+
+        return $home;
+    }
+
+    /**
+     * A free planet position in the bot's home system.
+     */
+    private function freeCoordinate(PlayerService $player): Coordinate
+    {
+        $home = $this->homePlanet($player)->getPlanetCoordinates();
+
+        for ($position = 1; $position <= 15; $position++) {
+            if ($position === $home->position) {
+                continue;
+            }
+
+            if (
+                Planet::where('galaxy', $home->galaxy)
+                    ->where('system', $home->system)
+                    ->where('planet', $position)
+                    ->exists()
+            ) {
+                continue;
+            }
+
+            return new Coordinate($home->galaxy, $home->system, $position);
+        }
+
+        $this->fail('No free position in the bot home system.');
+    }
+
+    private function createDebrisField(PlayerService $player, Coordinate $coordinate, Resources $resources): void
+    {
+        $field = resolve(DebrisFieldService::class, ['playerService' => $player]);
+        $field->loadOrCreateForCoordinates($coordinate);
+        $field->appendResources($resources);
+        $field->save();
+    }
+
+    /**
+     * Fake a battle report the bot owns (delivered message = ownership,
+     * exactly like the attack mission creates it). The report remembers the
+     * debris field the battle just made at these coordinates.
+     */
+    private function createBattleReport(Bot $bot, Coordinate $coordinate, array $debris, int $ageHours = 0): void
+    {
+        $report = BattleReport::forceCreate([
+            'planet_galaxy' => $coordinate->galaxy,
+            'planet_system' => $coordinate->system,
+            'planet_position' => $coordinate->position,
+            'planet_type' => PlanetType::Planet->value,
+            'debris' => $debris,
+            'created_at' => Date::now()->subHours($ageHours),
+        ]);
+
+        Message::forceCreate([
+            'user_id' => (int) $bot->user_id,
+            'key' => 'battle_report',
+            'battle_report_id' => $report->id,
+        ]);
+    }
+
+    /**
+     * Fake a foreign planet plus a spy report of ours that saw its debris
+     * field — the second salvage intel source.
+     */
+    private function createSpiedForeignTarget(PlayerService $bot): Planet
+    {
+        $coordinate = $this->freeCoordinate($bot);
+
+        $foreignUser = User::factory()->create();
+        UserTech::factory()->create(['user_id' => $foreignUser->id]);
+
+        $planet = Planet::factory()->create([
+            'user_id' => $foreignUser->id,
+            'galaxy' => $coordinate->galaxy,
+            'system' => $coordinate->system,
+            'planet' => $coordinate->position,
+            'time_last_update' => (int) Date::now()->timestamp,
+        ]);
+
+        $report = EspionageReport::forceCreate([
+            'planet_galaxy' => $coordinate->galaxy,
+            'planet_system' => $coordinate->system,
+            'planet_position' => $coordinate->position,
+            'planet_type' => PlanetType::Planet->value,
+            'planet_user_id' => $foreignUser->id,
+            'resources' => ['metal' => 0, 'crystal' => 0, 'deuterium' => 0],
+            'debris' => ['metal' => 30000, 'crystal' => 15000, 'deuterium' => 0],
+            'buildings' => [],
+            'research' => [],
+            'ships' => [],
+            'defense' => [],
+            'player_info' => [],
+        ]);
+
+        Message::forceCreate([
+            'user_id' => $bot->getId(),
+            'key' => 'espionage_report',
+            'espionage_report_id' => $report->id,
+        ]);
+
+        return $planet;
+    }
+
+    /**
+     * Plant an incoming foreign attack fleet at the bot's home coordinates.
+     */
+    private function createIncomingThreat(PlanetService $home, int $fighters): void
+    {
+        $attackerUser = User::factory()->create();
+        UserTech::factory()->create(['user_id' => $attackerUser->id]);
+
+        $coords = $home->getPlanetCoordinates();
+        $now = (int) Date::now()->timestamp;
+
+        FleetMission::forceCreate([
+            'user_id' => $attackerUser->id,
+            'mission_type' => 1,
+            'planet_id_to' => $home->getPlanetId(),
+            'galaxy_to' => $coords->galaxy,
+            'system_to' => $coords->system,
+            'position_to' => $coords->position,
+            'time_departure' => $now,
+            'time_arrival' => $now + 7200,
+            'processed' => 0,
+            'canceled' => 0,
+            'light_fighter' => $fighters,
+        ]);
+    }
+
+    public function testSalvagesDebrisFromOwnBattleReport(): void
+    {
+        $bot = $this->createBot('collector');
+        $player = $this->reloadPlayer($bot);
+
+        $home = $this->homePlanet($player);
+        $home->addUnit('recycler', 2);
+        $home->addResources(new Resources(0, 0, 60000, 0));
+
+        $coords = $this->freeCoordinate($player);
+        $this->createDebrisField($player, $coords, new Resources(40000, 20000, 0, 0));
+        $this->createBattleReport($bot, $coords, ['metal' => 40000, 'crystal' => 20000, 'deuterium' => 0]);
+
+        $this->playOnce($bot);
+
+        $mission = FleetMission::where('user_id', $bot->user_id)
+            ->where('mission_type', 8)
+            ->where('galaxy_to', $coords->galaxy)
+            ->where('system_to', $coords->system)
+            ->where('position_to', $coords->position)
+            ->where('type_to', PlanetType::DebrisField->value)
+            ->first();
+
+        $this->assertNotNull($mission, 'The bot should mow the wreck its own report describes.');
+    }
+
+    public function testSalvageNeverPeeksAtUnreportedFields(): void
+    {
+        $bot = $this->createBot('collector');
+        $player = $this->reloadPlayer($bot);
+
+        $home = $this->homePlanet($player);
+        $home->addUnit('recycler', 2);
+        $home->addResources(new Resources(0, 0, 60000, 0));
+
+        // Field exists, but no battle or spy report mentions it: a bot that
+        // queried the debris table would know; this one must not.
+        $coords = $this->freeCoordinate($player);
+        $this->createDebrisField($player, $coords, new Resources(40000, 20000, 0, 0));
+
+        $this->playOnce($bot);
+
+        $this->assertSame(
+            0,
+            FleetMission::where('user_id', $bot->user_id)
+                ->where('mission_type', 8)
+                ->where('galaxy_to', $coords->galaxy)
+                ->where('system_to', $coords->system)
+                ->where('position_to', $coords->position)
+                ->count(),
+            'Unreported debris is not the bot\'s business.',
+        );
+    }
+
+    public function testStaleSalvageReportIsNotTrusted(): void
+    {
+        $bot = $this->createBot('collector');
+        $player = $this->reloadPlayer($bot);
+
+        $home = $this->homePlanet($player);
+        $home->addUnit('recycler', 2);
+        $home->addResources(new Resources(0, 0, 60000, 0));
+
+        $coords = $this->freeCoordinate($player);
+        $this->createDebrisField($player, $coords, new Resources(40000, 20000, 0, 0));
+        $this->createBattleReport(
+            $bot,
+            $coords,
+            ['metal' => 40000, 'crystal' => 20000, 'deuterium' => 0],
+            12,
+        );
+
+        $this->playOnce($bot);
+
+        $this->assertSame(
+            0,
+            FleetMission::where('user_id', $bot->user_id)
+                ->where('mission_type', 8)
+                ->where('position_to', $coords->position)
+                ->count(),
+            'Decay and vultures had 12 hours; the salvage TTL is shorter.',
+        );
+    }
+
+    public function testSalvagesDebrisFromOwnSpyReport(): void
+    {
+        $bot = $this->createBot('collector');
+        $player = $this->reloadPlayer($bot);
+
+        $home = $this->homePlanet($player);
+        $home->addUnit('recycler', 2);
+        $home->addResources(new Resources(0, 0, 60000, 0));
+
+        $target = $this->createSpiedForeignTarget($player);
+        $this->createDebrisField(
+            $player,
+            new Coordinate((int) $target->galaxy, (int) $target->system, (int) $target->planet),
+            new Resources(30000, 15000, 0, 0),
+        );
+
+        $this->playOnce($bot);
+
+        $mission = FleetMission::where('user_id', $bot->user_id)
+            ->where('mission_type', 8)
+            ->where('galaxy_to', $target->galaxy)
+            ->where('system_to', $target->system)
+            ->where('position_to', $target->planet)
+            ->first();
+
+        $this->assertNotNull($mission, 'A spy report that saw the field is fresh enough intel too.');
+    }
+
+    public function testRichestReportedFieldGoesFirst(): void
+    {
+        $bot = $this->createBot('collector');
+        $player = $this->reloadPlayer($bot);
+
+        $home = $this->homePlanet($player);
+        $home->addUnit('recycler', 1);
+        $home->addResources(new Resources(0, 0, 60000, 0));
+
+        $poor = $this->freeCoordinate($player);
+        $this->createDebrisField($player, $poor, new Resources(8000, 4000, 0, 0));
+        $this->createBattleReport($bot, $poor, ['metal' => 8000, 'crystal' => 4000, 'deuterium' => 0]);
+
+        $rich = $this->freeCoordinate($player);
+        $this->createDebrisField($player, $rich, new Resources(60000, 20000, 0, 0));
+        $this->createBattleReport($bot, $rich, ['metal' => 60000, 'crystal' => 20000, 'deuterium' => 0]);
+
+        $this->playOnce($bot);
+
+        $mission = FleetMission::where('user_id', $bot->user_id)
+            ->where('mission_type', 8)
+            ->where('galaxy_to', $rich->galaxy)
+            ->where('system_to', $rich->system)
+            ->where('position_to', $rich->position)
+            ->first();
+
+        $this->assertNotNull($mission, 'One recycler, two wrecks: the big one first.');
+    }
+
+    public function testMoonRecyclersHarvestTheirOrbit(): void
+    {
+        $bot = $this->createBot('collector');
+        $player = $this->reloadPlayer($bot);
+
+        $home = $this->homePlanet($player);
+        $home->addResources(new Resources(0, 0, 60000, 0));
+
+        $moon = resolve(PlanetServiceFactory::class)->createMoonForPlanet($home, 150000, 100);
+        $moon->addUnit('recycler', 1);
+        $moon->addResources(new Resources(0, 0, 60000, 0));
+
+        $this->createDebrisField($player, $home->getPlanetCoordinates(), new Resources(40000, 20000, 0, 0));
+
+        $this->playOnce($bot);
+
+        $mission = FleetMission::where('user_id', $bot->user_id)
+            ->where('mission_type', 8)
+            ->where('planet_id_from', $moon->getPlanetId())
+            ->where('position_to', $home->getPlanetCoordinates()->position)
+            ->first();
+
+        $this->assertNotNull($mission, 'Recyclers parked on the moon orbit their own debris field.');
+    }
+
+    public function testForgetsTheRecyclingVisit(): void
+    {
+        config(['bots.recycle.forget_chance' => 1.0]);
+
+        $bot = $this->createBot('collector');
+        $player = $this->reloadPlayer($bot);
+
+        $home = $this->homePlanet($player);
+        $home->addUnit('recycler', 2);
+        $home->addResources(new Resources(0, 0, 60000, 0));
+
+        $this->createDebrisField($player, $home->getPlanetCoordinates(), new Resources(40000, 20000, 0, 0));
+
+        $this->playOnce($bot);
+
+        $this->assertSame(
+            0,
+            FleetMission::where('user_id', $bot->user_id)->where('mission_type', 8)->count(),
+            'A forced forget roll must leave every field standing.',
+        );
+    }
+
+    public function testStandingCorpsTricklesInPeacetime(): void
+    {
+        config([
+            'bots.recycle.corps_target' => 2,
+            'bots.recycle.corps_build_chance' => 1.0,
+        ]);
+
+        $bot = $this->createBot('collector');
+        $player = $this->reloadPlayer($bot);
+        $home = $this->homePlanet($player);
+
+        // Meet the recycler build requirements so the queue order is real.
+        $home->setObjectLevel(ObjectService::getObjectByMachineName('shipyard')->id, 4);
+        $player->setResearchLevel('combustion_drive', 6);
+        $player->setResearchLevel('shielding_technology', 2);
+        $home->addResources(new Resources(200000, 200000, 200000, 0));
+
+        $this->playOnce($bot);
+
+        $this->assertGreaterThanOrEqual(
+            1,
+            UnitQueue::where('planet_id', $home->getPlanetId())
+                ->where('object_id', ObjectService::getObjectByMachineName('recycler')->id)
+                ->count(),
+            'A peacetime bot keeps a small salvage corps on order.',
+        );
+    }
+
+    public function testIncomingAttackParksHomeRecyclers(): void
+    {
+        $bot = $this->createBot('collector');
+        $player = $this->reloadPlayer($bot);
+
+        $home = $this->homePlanet($player);
+        $home->addUnit('recycler', 2);
+        $home->addResources(new Resources(0, 0, 60000, 0));
+
+        $this->createDebrisField($player, $home->getPlanetCoordinates(), new Resources(40000, 20000, 0, 0));
+        $this->createIncomingThreat($home, 150);
+
+        $this->playOnce($bot);
+
+        $this->assertSame(
+            0,
+            FleetMission::where('user_id', $bot->user_id)->where('mission_type', 8)->count(),
+            'Recyclers loiter while an attack fleet inbound — they park instead.',
+        );
+    }
+
+    public function testRecyclersEvacuateWithTheSavedFleet(): void
+    {
+        config(['bots.war.save_fleet.attempt_chance' => 1.0]);
+
+        $bot = $this->createBot('collector');
+        $player = $this->reloadPlayer($bot);
+
+        $home = $this->homePlanet($player);
+        $home->addUnit('light_fighter', 20);
+        $home->addUnit('recycler', 3);
+        $home->addResources(new Resources(0, 0, 50000, 0));
+
+        $this->createIncomingThreat($home, 150);
+
+        $this->playOnce($bot);
+
+        $save = FleetMission::where('user_id', $bot->user_id)
+            ->whereIn('mission_type', [3, 15])
+            ->where('recycler', '>=', 1)
+            ->first();
+
+        $this->assertNotNull($save, 'The salvage fleet flees with the battle fleet.');
+    }
+
+    public function testInFlightSalvageIsNotDuplicated(): void
+    {
+        $bot = $this->createBot('collector');
+        $player = $this->reloadPlayer($bot);
+
+        $home = $this->homePlanet($player);
+        $home->addUnit('recycler', 1);
+        $home->addResources(new Resources(0, 0, 60000, 0));
+
+        $moon = resolve(PlanetServiceFactory::class)->createMoonForPlanet($home, 150000, 100);
+        $moon->addUnit('recycler', 1);
+
+        $coords = $this->freeCoordinate($player);
+        $this->createDebrisField($player, $coords, new Resources(120000, 60000, 0, 0));
+        $this->createBattleReport($bot, $coords, ['metal' => 120000, 'crystal' => 60000, 'deuterium' => 0]);
+
+        $this->playOnce($bot);
+        $this->playOnce($bot);
+
+        $this->assertSame(
+            1,
+            FleetMission::where('user_id', $bot->user_id)
+                ->where('mission_type', 8)
+                ->where('galaxy_to', $coords->galaxy)
+                ->where('system_to', $coords->system)
+                ->where('position_to', $coords->position)
+                ->count(),
+            'A wave is already in the air; the moon does not ship a redundant second one.',
+        );
+    }
+}

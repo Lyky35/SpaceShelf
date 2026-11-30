@@ -158,6 +158,14 @@ final class WarPolicy
                 continue;
             }
 
+            // Salvage gear flies with the battle fleet: recyclers are far
+            // too expensive to let sit in the harbor of a planet about to
+            // get glassed (and useless in its harbor afterwards).
+            $recyclers = $planet->getShipUnits()->getAmountByMachineName('recycler');
+            if ($recyclers > 0) {
+                $fleet->addUnit(ObjectService::getUnitObjectByMachineName('recycler'), $recyclers);
+            }
+
             // Simulate all threats to this planet at once; they arrive at
             // roughly the same time and would fight us together.
             $attackers = [];

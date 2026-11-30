@@ -138,8 +138,9 @@ return [
         'actions_per_visit' => 1,
     ],
 
-    // Debris harvesting: recyclers clean the debris fields on the bot's own
-    // planets (battle debris is free money that otherwise decays).
+    // Debris harvesting: recyclers mow the fields at the bot's own
+    // coordinates AND run salvage trips to battlefields its own reports
+    // remember (free money that otherwise decays — or gets vulture-grabbed).
     'recycle' => [
         // Total debris (metal + crystal + deuterium) required before a bot
         // bothers to dispatch recyclers.
@@ -151,7 +152,33 @@ return [
 
         // Maximum recycle missions dispatched per heartbeat.
         'actions_per_visit' => 1,
+
+        // Standing salvage corps: keep up to this many recyclers resting in
+        // the harbors (planets and moons) so the next battle is harvested
+        // the same hour it happens, not one build cycle later. The trickle
+        // fires at the home planet on corps_build_chance of the visits that
+        // did not already order an emergency batch.
+        'corps_target' => 2,
+        'corps_build_chance' => 0.6,
+
+        // Chance a brain visit skips recycling entirely — humans forget to
+        // send the salvage run; it is a habit, not a clock.
+        'forget_chance' => 0.15,
+
+        // Eyeballed field size: the compared value is misread by up to
+        // +/- this fraction, so a fat field sometimes gets skipped and a
+        // crumb field gets a "what the heck" run.
+        'value_fuzz' => 0.4,
+
+        // Battlefield cleanup runs: recyclers also harvest debris fields
+        // the bot's OWN battle reports or spy reports still remember, at
+        // coordinates within this many systems of home. Reports older than
+        // salvage_ttl_hours are not trusted (decay and vultures eat the
+        // wreck by then; position 16 is Pathfinders' business).
+        'max_system_distance' => 5,
+        'salvage_ttl_hours' => 6,
     ],
+
 
     // Crawlers boost mine production (each crawler adds 0.02%, effective only
     // up to the engine's cap of 8 crawlers per total mine level).

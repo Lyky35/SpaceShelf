@@ -3,13 +3,19 @@
 namespace OGame\Bots\Brain;
 
 use Exception;
+use Illuminate\Database\Query\Builder;
+use Illuminate\Support\Facades\Date;
 use Illuminate\Support\Facades\DB;
 use OGame\Bots\Personality;
 use OGame\Enums\Officer;
 use OGame\Enums\StarterAidReward;
 use OGame\GameObjects\Models\Units\UnitCollection;
+use OGame\Models\BattleReport;
 use OGame\Models\BuildingQueue;
 use OGame\Models\Enums\PlanetType;
+use OGame\Models\EspionageReport;
+use OGame\Models\FleetMission;
+use OGame\Models\Planet\Coordinate;
 use OGame\Models\Resources;
 use OGame\Models\UnitQueue;
 use OGame\Services\BuildingQueueService;
@@ -61,6 +67,10 @@ final class UtilityBrain implements BotBrain
      * Mission type id for recycling (OGame\GameMissions\RecycleMission).
      */
     private const MISSION_TYPE_RECYCLE = 8;
+
+    // Incoming-attack scan mirrors the war policy's own threat query.
+    private const MISSION_TYPE_ATTACK = 1;
+    private const MISSION_TYPE_ACS_ATTACK = 2;
 
     /**
      * Tradable resources, in dispatch cargo order.
@@ -1426,15 +1436,27 @@ final class UtilityBrain implements BotBrain
     }
 
     /**
-     * Debris harvesting: dispatch the planet's recyclers onto the debris
-     * field sitting at the planet's own coordinates (battle debris is free
-     * money that otherwise decays). When debris exists but the planet has no
-     * recyclers in stock, a small batch is queued instead.
+     * Debris harvesting. Recyclers work two kinds of fields: the bot's own
+     * coordinates (battle debris is free money that otherwise decays) and
+     * battlefield cleanup runs at coordinates where the bot's OWN battle or
+     * spy reports still remember a fat debris field — humans fly the
+     * recyclers out to the wreck site they just made, and so should the
+     * bots. Jobs run richest-field-first, values are misread like a human
+     * eyeball would (value_fuzz), empty harbors get an emergency batch, a
+     * small standing corps trickles along in peacetime, and recyclers sit
+     * out while an attack fleet is inbound at their destination.
      */
     private function recycleDebris(BrainSnapshot $snapshot): int
     {
+        // Humans forget the salvage run; recycling is a habit, not a clock.
+        if (random_int(1, 100) <= (int) round((float) config('bots.recycle.forget_chance', 0.15) * 100)) {
+            return 0;
+        }
+
         $maxMissions = (int) config('bots.recycle.actions_per_visit', 1);
         $minDebrisValue = (float) config('bots.recycle.min_debris_value', 10000);
+        $fuzz = max(0.0, (float) config('bots.recycle.value_fuzz', 0.4));
+        $now = (int) Date::now()->timestamp;
 
         $recycler = ObjectService::getUnitObjectByMachineName('recycler');
         $capacity = $recycler->properties->capacity->calculate($snapshot->player)->totalValue;
@@ -1443,51 +1465,147 @@ final class UtilityBrain implements BotBrain
             return 0;
         }
 
-        $missions = 0;
         $actions = 0;
+        $missions = 0;
 
+        // Emergency replacement batch: a field sits at a planet whose harbor
+        // holds no recyclers at all.
         /** @var PlanetService $planet */
         foreach ($snapshot->planets as $planet) {
-            if ($missions >= $maxMissions) {
-                break;
-            }
-
             $debris = $snapshot->debrisFields[$planet->getPlanetId()] ?? null;
+
+            if (
+                $debris !== null &&
+                $debris->sum() >= $minDebrisValue &&
+                $planet->getShipUnits()->getAmountByMachineName('recycler') < 1
+            ) {
+                $actions += $this->queueUnits(
+                    $planet,
+                    'recycler',
+                    (int) config('bots.recycle.recycler_batch_size', 3),
+                    withReserve: true,
+                );
+            }
+        }
+
+        // Standing salvage corps: top the harbor stock back up in peacetime
+        // so the next battle gets harvested the same hour it happens, not one
+        // build cycle later. Skipped when the emergency batch already fired
+        // (the order book says "enough recyclers are on the way").
+        $corpsTarget = max(0, (int) config('bots.recycle.corps_target', 2));
+
+        if (
+            $corpsTarget > 0 &&
+            $actions === 0 &&
+            random_int(1, 100) <= (int) round((float) config('bots.recycle.corps_build_chance', 0.6) * 100) &&
+            $this->recyclerStock($snapshot) < $corpsTarget
+        ) {
+            foreach ($snapshot->planets as $planet) {
+                if ((int) $planet->getPlanetId() === $this->homePlanetId($snapshot)) {
+                    $actions += $this->queueUnits($planet, 'recycler', 1, withReserve: true);
+                    break;
+                }
+            }
+        }
+
+        // Harvest jobs: one per (field, launching body) for the bot's own
+        // coordinates (planets and moons alike), plus reported battlefields
+        // away from home which launch from wherever the recyclers rest.
+        /** @var array<int, array{key: string, coordinate: Coordinate, value: float, from: PlanetService|null, own: bool}> $jobs */
+        $jobs = [];
+        $ownKeys = [];
+
+        foreach (array_merge($snapshot->planets, $snapshot->moons) as $body) {
+            $debris = $snapshot->debrisFields[$body->getPlanetId()] ?? null;
 
             if ($debris === null) {
                 continue;
             }
 
-            $value = $debris->sum();
+            $coordinate = $body->getPlanetCoordinates();
+            $key = $coordinate->galaxy . ':' . $coordinate->system . ':' . $coordinate->position;
+            $ownKeys[$key] = true;
 
-            if ($value < $minDebrisValue) {
+            $jobs[] = [
+                'key' => $key,
+                'coordinate' => $coordinate,
+                'value' => $debris->sum(),
+                'from' => $body,
+                'own' => true,
+            ];
+        }
+
+        foreach ($this->salvageFields($snapshot, $now, $ownKeys) as $salvage) {
+            $jobs[] = $salvage + ['from' => null, 'own' => false];
+        }
+
+        // Rich fields before crumbs — humans hoover the big wreck first.
+        usort($jobs, static fn (array $a, array $b): int => $b['value'] <=> $a['value']);
+
+        // Field value already committed to by this visit's dispatches, so a
+        // planet AND a moon at the same coordinates don't both ship a full
+        // wave for one field.
+        /** @var array<string, float> $claimed */
+        $claimed = [];
+
+        foreach ($jobs as $job) {
+            if ($missions >= $maxMissions) {
+                break;
+            }
+
+            // The human eyeball on the numbers: the compared value is
+            // misread by up to +/- fuzz, so fat fields occasionally get
+            // ignored and crumb fields occasionally get a "what the heck".
+            $misread = $job['value'] * (mt_rand(
+                (int) round((1 - min(1.0, $fuzz)) * 100),
+                (int) round((1 + $fuzz) * 100),
+            ) / 100);
+
+            if ($misread < $minDebrisValue) {
                 continue;
             }
 
-            $available = $planet->getShipUnits()->getAmountByMachineName('recycler');
-
-            if ($available < 1) {
-                $actions += $this->queueUnits(
-                    $planet,
-                    'recycler',
-                    (int) config('bots.recycle.recycler_batch_size', 3),
-                    withReserve: true
-                );
-
+            $remaining = $job['value'] - ($claimed[$job['key']] ?? 0.0);
+            if ($remaining <= 0) {
                 continue;
             }
 
-            // One hour of recycler collection covers the whole field.
-            $shipsNeeded = (int) ceil($value / $capacity);
+            if ($job['own']) {
+                // Recyclers loitering at a field are easy prey while an
+                // attack fleet is inbound there — park them until it passes.
+                if ($this->hasIncomingHostiles($snapshot, $job['coordinate'])) {
+                    continue;
+                }
+            } elseif ($this->hasRecycleInFlight($snapshot, $job['coordinate'])) {
+                // Already flying there; the salvage report is no fresher
+                // than the fleet we sent on it.
+                continue;
+            }
+
+            $from = $job['from'] ?? $this->recyclerHarbor($snapshot);
+
+            if ($from === null) {
+                continue;
+            }
+
+            $payload = min(
+                $from->getShipUnits()->getAmountByMachineName('recycler'),
+                (int) ceil($remaining / $capacity),
+            );
+
+            if ($payload < 1) {
+                continue;
+            }
+
             $units = new UnitCollection();
-            $units->addUnit($recycler, min($available, $shipsNeeded));
+            $units->addUnit($recycler, $payload);
 
             try {
                 /** @var FleetMissionService $fleetMissionService */
                 $fleetMissionService = resolve(FleetMissionService::class, ['player' => $snapshot->player]);
                 $fleetMissionService->createNewFromPlanet(
-                    $planet,
-                    $planet->getPlanetCoordinates(),
+                    $from,
+                    $job['coordinate'],
                     PlanetType::DebrisField,
                     self::MISSION_TYPE_RECYCLE,
                     $units,
@@ -1495,14 +1613,185 @@ final class UtilityBrain implements BotBrain
                     10.0,
                 );
 
+                $claimed[$job['key']] = ($claimed[$job['key']] ?? 0.0) + $payload * $capacity;
                 $missions++;
             } catch (Throwable) {
-                // Fuel shortage or the debris got harvested by someone else
-                // first; retry on the next heartbeat.
+                // Fuel shortage, or the field vanished (vulture or decay)
+                // while the report still vouched for it; retry next visit.
             }
         }
 
         return $actions + $missions;
+    }
+
+    /**
+     * Battlefield debris the bot remembers: coordinates whose debris field
+     * one of the bot's OWN battle reports (it made the wreck itself) or spy
+     * reports saw within the salvage TTL. The live debris table is never
+     * queried — a bot that peeked would know every field in reach the
+     * moment it appeared, while humans only go where they saw wreckage.
+     * Position 16 is excluded (regular recyclers cannot reach it; the
+     * ExpeditionPolicy Pathfinder loop handles those fields).
+     *
+     * @param array<string, bool> $ownKeys Coordinates already covered by the snapshot's own bodies.
+     * @return array<int, array{key: string, coordinate: Coordinate, value: float}>
+     */
+    private function salvageFields(BrainSnapshot $snapshot, int $now, array $ownKeys): array
+    {
+        $ttlSeconds = max(1, (int) config('bots.recycle.salvage_ttl_hours', 6)) * 3600;
+        $maxSystems = (int) config('bots.recycle.max_system_distance', 5);
+        $userId = $snapshot->player->getId();
+        $since = date('Y-m-d H:i:s', $now - $ttlSeconds);
+
+        $battleReports = BattleReport::query()
+            ->whereNotNull('debris')
+            ->where('created_at', '>=', $since)
+            ->whereExists(function (Builder $query) use ($userId): void {
+                $query->select(DB::raw(1))
+                    ->from('messages')
+                    ->where('messages.user_id', $userId)
+                    ->whereColumn('messages.battle_report_id', 'battle_reports.id');
+            })
+            ->orderByDesc('id')
+            ->limit(50)
+            ->get();
+
+        $spyReports = EspionageReport::query()
+            ->whereNotNull('debris')
+            ->where('created_at', '>=', $since)
+            ->whereExists(function (Builder $query) use ($userId): void {
+                $query->select(DB::raw(1))
+                    ->from('messages')
+                    ->where('messages.user_id', $userId)
+                    ->whereColumn('messages.espionage_report_id', 'espionage_reports.id');
+            })
+            ->orderByDesc('id')
+            ->limit(50)
+            ->get();
+
+        /** @var array<string, array{key: string, coordinate: Coordinate, value: float}> $fields */
+        $fields = [];
+
+        $collect = static function (int $galaxy, int $system, int $position, array|null $debris) use (&$fields, $ownKeys, $snapshot, $maxSystems): void {
+            if ($position === 16 || !is_array($debris)) {
+                return;
+            }
+
+            $value = (float) (($debris['metal'] ?? 0) + ($debris['crystal'] ?? 0) + ($debris['deuterium'] ?? 0));
+
+            if ($value <= 0) {
+                return;
+            }
+
+            $key = $galaxy . ':' . $system . ':' . $position;
+
+            if (isset($ownKeys[$key]) || isset($fields[$key])) {
+                return;
+            }
+
+            $inRange = false;
+            foreach ($snapshot->planets as $planet) {
+                $home = $planet->getPlanetCoordinates();
+                if ($home->galaxy === $galaxy && abs($home->system - $system) <= $maxSystems) {
+                    $inRange = true;
+                    break;
+                }
+            }
+
+            if (!$inRange) {
+                return;
+            }
+
+            $fields[$key] = [
+                'key' => $key,
+                'coordinate' => new Coordinate($galaxy, $system, $position),
+                'value' => $value,
+            ];
+        };
+
+        foreach ($battleReports as $report) {
+            $collect((int) $report->planet_galaxy, (int) $report->planet_system, (int) $report->planet_position, $report->debris);
+        }
+
+        foreach ($spyReports as $report) {
+            $collect((int) $report->planet_galaxy, (int) $report->planet_system, (int) $report->planet_position, $report->debris);
+        }
+
+        return array_values($fields);
+    }
+
+    /**
+     * Recyclers resting in the bot's harbors (planets and moons).
+     */
+    private function recyclerStock(BrainSnapshot $snapshot): int
+    {
+        $stock = 0;
+
+        foreach (array_merge($snapshot->planets, $snapshot->moons) as $body) {
+            $stock += $body->getShipUnits()->getAmountByMachineName('recycler');
+        }
+
+        return $stock;
+    }
+
+    /**
+     * The body with the most recyclers at rest — the launch harbor for a
+     * salvage run away from home.
+     */
+    private function recyclerHarbor(BrainSnapshot $snapshot): PlanetService|null
+    {
+        $best = null;
+        $bestCount = 0;
+
+        foreach (array_merge($snapshot->planets, $snapshot->moons) as $body) {
+            $count = $body->getShipUnits()->getAmountByMachineName('recycler');
+
+            if ($count > $bestCount) {
+                $best = $body;
+                $bestCount = $count;
+            }
+        }
+
+        return $best;
+    }
+
+    /**
+     * Whether an enemy attack fleet is inbound at these coordinates right
+     * now (our own missions never count; mirrors the war policy's threat
+     * query, but keyed on the coordinate so moons sharing a planet's spot
+     * are covered too).
+     */
+    private function hasIncomingHostiles(BrainSnapshot $snapshot, Coordinate $coordinate): bool
+    {
+        $now = (int) Date::now()->timestamp;
+
+        return FleetMission::query()
+            ->where('galaxy_to', $coordinate->galaxy)
+            ->where('system_to', $coordinate->system)
+            ->where('position_to', $coordinate->position)
+            ->whereIn('mission_type', [self::MISSION_TYPE_ATTACK, self::MISSION_TYPE_ACS_ATTACK])
+            ->where('processed', 0)
+            ->where('canceled', 0)
+            ->where('time_arrival', '>', $now)
+            ->where('user_id', '!=', $snapshot->player->getId())
+            ->exists();
+    }
+
+    /**
+     * Whether the bot's own recyclers are already flying to this debris
+     * field (our own fleet history — no live-state peeking needed).
+     */
+    private function hasRecycleInFlight(BrainSnapshot $snapshot, Coordinate $coordinate): bool
+    {
+        return FleetMission::query()
+            ->where('user_id', $snapshot->player->getId())
+            ->where('mission_type', self::MISSION_TYPE_RECYCLE)
+            ->where('galaxy_to', $coordinate->galaxy)
+            ->where('system_to', $coordinate->system)
+            ->where('position_to', $coordinate->position)
+            ->where('processed', 0)
+            ->where('canceled', 0)
+            ->exists();
     }
 
     /**

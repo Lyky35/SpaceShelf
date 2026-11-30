@@ -156,8 +156,13 @@ Deterministic, explainable, easy to tune in `config/bots.php`, trivially unit-te
 **Pre-decision "housekeeping" (runs first, in order — this is how a real OGame
 player behaves):**
 
-1. **Fleet bookkeeping** (see §7): recall/save doomed fleets, process finished
-   missions, recycle own debris fields near home, re-dispatch expeditions with jitter.
+1. **Fleet bookkeeping** (see §7): recall/save doomed fleets (recyclers evacuate
+   with them), process finished missions, recycle debris fields — own coordinates
+   plus reported battlefields: intel-bound to the bot's own battle/spy reports
+   (`recycle.salvage_ttl_hours`, `max_system_distance`), richest-first, peacetime
+   standing corps, `forget_chance`/`value_fuzz` mistake dice. Re-dispatch
+   expeditions with jitter.
+
 2. **Colonise** if planet slots and colony ship available (§6).
 3. **Resource logistics** (§5): queue transports to unblock the biggest growth bottleneck.
 4. **Queues**: fill building queue, then research queue, then shipyard/defense queues
