@@ -26,8 +26,15 @@ class SecurityHeaders
      *   deployment (REVERB_HOST) and must not require a CSP edit.
      * - frame-ancestors 'self' + X-Frame-Options: the game must never be
      *   framed by third parties (clickjacking).
+     * - script-src needs 'unsafe-inline' AND 'unsafe-eval': the legacy
+     *   game bundle initializes eventbox timers, progress bars and option
+     *   widgets through eval() and string-based setTimeout; without
+     *   'unsafe-eval' the countdown timers silently die. The hardening
+     *   that matters here stays: no external script sources, no data
+     *   exfiltration (connect-src 'self' + ws), no framing, no foreign
+     *   form posts.
      */
-    private const CSP = "default-src 'self'; script-src 'self' 'unsafe-inline'; "
+    private const CSP = "default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval'; "
         . "style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; "
         . "connect-src 'self' ws: wss:; frame-src 'self' https:; "
         . "frame-ancestors 'self'; base-uri 'self'; form-action 'self'; object-src 'none'";

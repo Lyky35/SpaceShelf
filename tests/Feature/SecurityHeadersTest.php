@@ -26,6 +26,9 @@ class SecurityHeadersTest extends TestCase
         $this->assertStringContainsString("base-uri 'self'", $csp);
         $this->assertStringContainsString("object-src 'none'", $csp);
         $this->assertStringContainsString("default-src 'self'", $csp);
+        // Legacy eventbox timers/progress bars run through eval(): the
+        // policy must keep allowing inline eval or the countdowns die.
+        $this->assertStringContainsString("script-src 'self' 'unsafe-inline' 'unsafe-eval'", $csp);
     }
 
     public function testHstsOnlyOnSecureServedResponses(): void
