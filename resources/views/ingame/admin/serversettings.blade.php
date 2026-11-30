@@ -348,6 +348,12 @@
                                     <input type="text" pattern="[0-9]*\.?[0-9]*" class="textInput w50 textCenter textBeefy" value="{{ $expedition_reward_multiplier_items }}" size="6" name="expedition_reward_multiplier_items">
                                 </div>
                             </div>
+                            <div class="fieldwrapper">
+                                <label class="styled textBeefy">{{ __('Expedition duration bonus per hour beyond 1h') }}</label>
+                                <div class="thefield">
+                                    <input type="text" pattern="[0-9]*\.?[0-9]*" class="textInput w50 textCenter textBeefy" value="{{ $expedition_duration_bonus_per_hour }}" size="6" name="expedition_duration_bonus_per_hour">
+                                </div>
+                            </div>
                         </div>
 
                         <p class="box_highlight textCenter no_buddies">{{ __('t_ingame.admin.section_expedition_weights') }}</p>

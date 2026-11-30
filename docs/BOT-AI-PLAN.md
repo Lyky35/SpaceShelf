@@ -278,6 +278,12 @@ direct query). Defense budget = `min(wealth×p_defense, expected raid value × k
   scouts+few destroyers, Resources(...), speed, holdingHours=astro_level)`.
   (Expedition forces DeepSpace type internally; holding hours capped by
   astrophysics.)
+- **Fork-original deviation (NOT documented upstream):** resource and ship finds
+  grow +10% per holding hour beyond the first (server setting
+  `expedition_duration_bonus_per_hour`, default 0.1). Vanilla never scales find
+  size with duration — this fork makes long holds pay for their extra hold fuel
+  and delay exposure, so the max-hold dispatch above is economically coherent.
+
 - Re-dispatch on return with **random delay ≥ 90 seconds** (detection: <10 s after
   return is flagged — enforce a hard floor of minutes, personality-randomized).
 - Pathfinder boost when available; expedition fleet capped at ~15–25 % of military.

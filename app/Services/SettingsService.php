@@ -574,6 +574,18 @@ class SettingsService
     }
 
     /**
+     * Returns the expedition find bonus applied per holding hour beyond the first hour.
+     * Fork-original rule (best-effort, NOT documented upstream): vanilla expedition
+     * finds never scale with expedition duration.
+     *
+     * @return float
+     */
+    public function expeditionDurationBonusPerHour(): float
+    {
+        return (float)$this->get('expedition_duration_bonus_per_hour', '0.1');
+    }
+
+    /**
      * Returns the expedition dark matter rewards multiplier.
      *
      * @return float

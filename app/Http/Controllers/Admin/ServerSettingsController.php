@@ -60,6 +60,7 @@ class ServerSettingsController extends OGameController
             'expedition_reward_multiplier_ships' => $settingsService->expeditionRewardMultiplierShips(),
             'expedition_reward_multiplier_dark_matter' => $settingsService->expeditionRewardMultiplierDarkMatter(),
             'expedition_reward_multiplier_items' => $settingsService->expeditionRewardMultiplierItems(),
+            'expedition_duration_bonus_per_hour' => $settingsService->expeditionDurationBonusPerHour(),
             'expedition_weight_ships' => $settingsService->expeditionWeightShips(),
             'expedition_weight_resources' => $settingsService->expeditionWeightResources(),
             'expedition_weight_delay' => $settingsService->expeditionWeightDelay(),
@@ -128,6 +129,7 @@ class ServerSettingsController extends OGameController
         $settingsService->set('expedition_reward_multiplier_ships', request('expedition_reward_multiplier_ships', 1.0));
         $settingsService->set('expedition_reward_multiplier_dark_matter', request('expedition_reward_multiplier_dark_matter', 1.0));
         $settingsService->set('expedition_reward_multiplier_items', request('expedition_reward_multiplier_items', 1.0));
+        $settingsService->set('expedition_duration_bonus_per_hour', request('expedition_duration_bonus_per_hour', 0.1));
         $settingsService->set('expedition_weight_ships', request('expedition_weight_ships', 17));
         $settingsService->set('expedition_weight_resources', request('expedition_weight_resources', 35));
         $settingsService->set('expedition_weight_delay', request('expedition_weight_delay', 7.5));

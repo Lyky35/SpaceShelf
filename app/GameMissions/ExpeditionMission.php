@@ -360,8 +360,9 @@ class ExpeditionMission extends GameMission
         $variantData = $this->selectExpeditionFindVariant();
         $variant = $variantData['variant'];
 
-        // Determine the max resource find and scale by the variant multiplier.
-        $maxResourceFind = (int)($this->determineMaxResourceFind($mission) * $variantData['multiplier']);
+        // Determine the max resource find and scale by the variant multiplier and the
+        // fork-original expedition duration bonus (see expeditionDurationMultiplier()).
+        $maxResourceFind = (int)($this->determineMaxResourceFind($mission) * $variantData['multiplier'] * $this->expeditionDurationMultiplier($mission));
 
         // Determine the resource type: metal, crystal or deuterium.
         $cargoCapacityConstrainedAmount = 0;
@@ -513,8 +514,9 @@ class ExpeditionMission extends GameMission
         $variantData = $this->selectExpeditionFindVariant();
         $variant = $variantData['variant'];
 
-        // Determine the max ship find and scale by the variant multiplier.
-        $maxShipFind = (int)($this->determineMaxShipFind($mission) * $variantData['multiplier']);
+        // Determine the max ship find and scale by the variant multiplier and the
+        // fork-original expedition duration bonus (see expeditionDurationMultiplier()).
+        $maxShipFind = (int)($this->determineMaxShipFind($mission) * $variantData['multiplier'] * $this->expeditionDurationMultiplier($mission));
         $cargoCapacityConstrainedAmount = min($maxCargoCapacity, $maxShipFind);
 
         // Select 1-6 random ship types from possible ships.
@@ -1164,5 +1166,24 @@ class ExpeditionMission extends GameMission
         $resourceAmount = $resourceAmount * $astroMultiplier;
 
         return (int)$resourceAmount;
+    }
+
+    /**
+     * Fork-original expedition rule (best-effort, NOT documented upstream): every hour the
+     * fleet stays in deep space beyond the mandatory first grows resource and ship finds by
+     * expedition_duration_bonus_per_hour (default +10% per extra hour). Vanilla rolls one
+     * find regardless of duration and never scales its size with it; this fork makes longer
+     * holds pay for their extra hold fuel and bigger delay exposure. Dark Matter, merchant
+     * and battle outcomes stay duration-independent.
+     *
+     * @param FleetMission $mission
+     * @return float
+     */
+    private function expeditionDurationMultiplier(FleetMission $mission): float
+    {
+        $perHourBonus = max(0.0, $this->settings->expeditionDurationBonusPerHour());
+        $holdingHours = (int)round(($mission->time_holding ?? 0) / 3600);
+
+        return 1.0 + max(0, $holdingHours - 1) * $perHourBonus;
     }
 }

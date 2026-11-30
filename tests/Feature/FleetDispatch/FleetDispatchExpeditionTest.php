@@ -1910,4 +1910,106 @@ class FleetDispatchExpeditionTest extends FleetDispatchTestCase
         $this->assertGreaterThanOrEqual(30, $counts['exceptional'], 'Exceptional tier should be roughly 1%');
         $this->assertLessThanOrEqual(170, $counts['exceptional'], 'Exceptional tier should be roughly 1%');
     }
+
+    /**
+     * Test the fork-original expedition duration bonus on resource finds: with a +300%/hour
+     * setting and an 11-hour hold, a pinned 10k base find (boosted to 21k by astrophysics
+     * level 11) must come back scaled by 31 — far beyond what the duration-independent
+     * 21k pool could ever return, even on the weakest (normal) variant at the deut 1/3 ratio.
+     */
+    public function testExpeditionResourceFindScalesWithHoldingTime(): void
+    {
+        $this->basicSetup();
+        $this->settingsEnableExpeditionOutcomes([ExpeditionOutcomeType::GainResources]);
+
+        // Allow an 11-hour expedition hold (UI cap = astrophysics level) and crank the
+        // per-hour find bonus up to 300%.
+        $this->playerSetResearchLevel('astrophysics', 11);
+        resolve(SettingsService::class)->set('expedition_duration_bonus_per_hour', '3');
+
+        // Dispatch with an 11-hour hold: duration multiplier = 1 + (11 - 1) * 3 = 31.
+        // 10 large cargos (5M hold) keep the 651k find uncapped.
+        $unitCollection = new UnitCollection();
+        $unitCollection->addUnit(ObjectService::getUnitObjectByMachineName('large_cargo'), 10);
+        $coords = $this->planetService->getPlanetCoordinates();
+        $coordinates = new Coordinate($coords->galaxy, $coords->system, 16);
+        $this->dispatchFleet($coordinates, $unitCollection, new Resources(1, 1, 0, 0), PlanetType::Planet, 11, true);
+
+        $fleetMissionService = resolve(FleetMissionService::class, ['player' => $this->planetService->getPlayer()]);
+        $originalMission = $fleetMissionService->getActiveFleetMissionsForCurrentPlayer()->first();
+        if ($originalMission === null) {
+            $this->fail('No active fleet mission found.');
+        }
+
+        // Pin the find roll to the weakest variant with a fixed 10k base.
+        $this->bindForcedExpeditionFindVariant('normal', 1, 10000);
+
+        $this->travel(20)->hours();
+        $this->get('/overview');
+        $this->planetService->reloadPlanet();
+
+        $returnTripMission = $fleetMissionService->getFleetMissionByParentId($originalMission->id, false);
+
+        // Scaled pool: 10k * 2.1 astro boost * 31 duration = 651k. Deuterium pays only 1/3
+        // of that, so the guaranteed floor is 217k — above the duration-independent 21k
+        // ceiling (and far above it once the bonus applies at all).
+        $totalFound = $returnTripMission->metal + $returnTripMission->crystal + $returnTripMission->deuterium - 2;
+        $this->assertGreaterThanOrEqual(210000, $totalFound, 'Duration bonus must scale resource finds beyond the base amount');
+        $this->assertLessThanOrEqual(651000, $totalFound, 'Duration bonus must not overshoot the fully scaled pool of 651k');
+    }
+
+    /**
+     * Test the fork-original expedition duration bonus on ship finds: with a +300%/hour
+     * setting and an 11-hour hold, the value pool (10k base * 2.1 astro boost * 31 = 651k)
+     * must buy far more tier 1-2 ships (prices 600-6k) than the duration-independent
+     * 21k pool could ever deliver (at most 35 ships).
+     */
+    public function testExpeditionShipFindScalesWithHoldingTime(): void
+    {
+        $this->basicSetup();
+        $this->settingsEnableExpeditionOutcomes([ExpeditionOutcomeType::GainShips]);
+
+        $this->playerSetResearchLevel('astrophysics', 11);
+        resolve(SettingsService::class)->set('expedition_duration_bonus_per_hour', '3');
+
+        // A small-cargo-only fleet (20x 5k hold) caps the finds at tier 2 and the
+        // payout at the 100k cargo capacity: the duration-scaled pool (10k base *
+        // 2.1 astro boost * 31 = 651k) always saturates that cap, while the
+        // duration-independent pool (21k) never even reaches it.
+        $this->planetAddUnit('small_cargo', 20);
+        $unitCollection = new UnitCollection();
+        $unitCollection->addUnit(ObjectService::getUnitObjectByMachineName('small_cargo'), 20);
+
+        $coords = $this->planetService->getPlanetCoordinates();
+        $coordinates = new Coordinate($coords->galaxy, $coords->system, 16);
+        $this->dispatchFleet($coordinates, $unitCollection, new Resources(1, 1, 0, 0), PlanetType::Planet, 11, true);
+
+        $fleetMissionService = resolve(FleetMissionService::class, ['player' => $this->planetService->getPlayer()]);
+        $originalMission = $fleetMissionService->getActiveFleetMissionsForCurrentPlayer()->first();
+        if ($originalMission === null) {
+            $this->fail('No active fleet mission found.');
+        }
+
+        $this->bindForcedExpeditionFindVariant('normal', 1, 10000);
+
+        $this->travel(20)->hours();
+        $this->get('/overview');
+        $this->planetService->reloadPlanet();
+
+        // Value the returned ships at their object prices. A tier 1 fleet only finds
+        // tier 1-2 ships (small cargo 4k, light fighter 4k, probe 1k, large cargo 12k),
+        // and the allocation floors away less than one ship price per type, so the
+        // capped 100k pool always comes back as >78k of ships. Without the duration
+        // bonus the 21k pool caps the return value at 21k. +50k is strict separation.
+        $returnTripMission = $fleetMissionService->getFleetMissionByParentId($originalMission->id, false);
+        $foundValue = 0;
+        foreach (['small_cargo', 'light_fighter', 'espionage_probe', 'large_cargo'] as $machineName) {
+            $foundValue += (int) $returnTripMission->{$machineName} * ObjectService::getUnitObjectByMachineName($machineName)->price->resources->sum();
+        }
+        $this->assertGreaterThanOrEqual(
+            50000,
+            $foundValue,
+            'Duration bonus must scale ship finds beyond the duration-independent pool'
+        );
+    }
 }
