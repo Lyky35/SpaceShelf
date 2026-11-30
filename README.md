@@ -4,7 +4,7 @@
 
 Colonize planets, build economies, research technologies, construct fleets, and battle rivals across the galaxy.
 
-> ### 🌐 Current state demo
+> ### 🌐 Current state demo !!! PLEASE DO NOT CREATE ACCOUNTS WITH CREDENTIALS THAT YOU USE ANYWHERE ELSE !!! 
 >
 > **https://demo.erathia.org** — play the latest build live.
 
