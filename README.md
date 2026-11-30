@@ -4,7 +4,12 @@
 
 Colonize planets, build economies, research technologies, construct fleets, and battle rivals across the galaxy.
 
+> ### 🌐 Current state demo
+>
+> **https://demo.erathia.org** — play the latest build live.
+
 ## 📦 Based on OGameX
+
 
 This project started as a direct clone of [`lanedirt/OGameX`](https://github.com/lanedirt/OGameX) (MIT-licensed), rebranded as **SpaceShelf**. Thanks to the OGameX team for the excellent foundation:
 
