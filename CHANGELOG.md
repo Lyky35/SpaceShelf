@@ -1,0 +1,224 @@
+0.17.3
+===========
+November 30, 2026
+
+Features
+--------
+* Expedition finds now scale with time in deep space (fork-original rule):
+  +10% per holding hour beyond the first, applied to resource and ship finds
+  only. Server knob: `expedition_duration_bonus_per_hour` in admin server
+  settings (set 0 for vanilla behavior)
+* Recycler bot policy: intel-bound battlefield salvage, standing recycler
+  corps, moon harbors, richest-first targeting, recyclers evacuate in
+  fleet-save, humanized mistake dice
+* Espionage humanization: intel-bound raid sims, probe-count lottery,
+  intel TTL/scan drift, gamble dice
+* 5% cross-galaxy colonisation dice for bot expansion
+* Per-player leaderboard opt-out (users.hide_from_highscore); lists and
+  graphs respect it for humans, bots and admins
+* Top-menu Support link points at the GitHub issue tracker
+
+Bug Fixes
+---------
+* Allow unsafe-eval in CSP so legacy eventbox timers work again
+* Escape BBCode parser input and add baseline security headers
+* Restore Cloudflare-forwarded scheme clobbered by the nginx hop
+* Follow the served scheme everywhere (no mixed content)
+
+Other
+--------
+* Highscore perf: indexed rank columns + unique highscores.player_id
+* Introduce COMPLETED.md archive for fully shipped TODO portions
+* Live demo linked from README (demo.erathia.org)
+* Dependency updates: laravel/framework, fortify, vite, pao
+
+
+0.17.2
+===========
+November 30, 2026
+
+Features
+--------
+* Directives chapter IV: defense-structures missions
+* Military highscore sub-categories: lost / built / destroyed / honor
+* Daily score & ship-usage timeline charts on the highscore page
+* Diplomacy layer (D-1..D-10): account-pair neutral/war states, war
+  declared by victims after attacks, war-aware bot targeting, galaxy
+  diplomacy icon + overlay window, attack blocking on alliance members,
+  invitation system, bot alliance founding with themed identities, join
+  gates and application auto-review, periodic leave rolls, ally garrisons
+  and joint ACS raids
+* Public universe chat on the overview page (scrollable 3-day window with
+  timestamps, war/moon/expedition announcements)
+
+Bug Fixes
+---------
+* Wrench icon no longer sticks after builds finish on inactive planets
+* Outbound fleet event row shows destination coordinates again
+* Stats timeline box placement fixes on overview and highscore pages
+* Recycle queue worker every 2 minutes so deploys reach it (docker)
+* Missing CSRF token returns a JSON rejection instead of HTTP 500
+* Commanding Staff benefit icons reflect the 5/5 state
+* Wire the Delete Alliance button and fix the vanilla JS this-binding
+  that kept Delete/Pass-on from working in the browser
+
+Other
+--------
+* Score-history snapshot refreshed hourly by the scheduler
+* Diplomacy & bot alliance design plan documented
+* Dependency updates: laravel/framework, php 8.6.0-fpm, reverb, tinker
+
+
+0.17.1
+===========
+November 23, 2026
+
+Features
+--------
+* Laser defense tower scaling documented in the laser technology tooltip
+* Bots claim pending rewards on heartbeat like active players
+* Admin: show all active fleet missions on the server administration page
+* Bot population lifecycle: hiatuses, retirements and pool top-up
+
+Bug Fixes
+---------
+* Free the Rust battle result after use, fixing a per-battle FFI leak
+* Bots lead research priority with the vanilla expansion chain
+* Reserve heartbeat appointments at dispatch to stop double play
+* Bots raid with the smallest sufficient fleet, not the whole navy
+* Bot fleet-save sees ACS attacks and attempts on a dice roll
+* CSRF-guard the GET planet-move cancel route; drop request-dump logging
+
+Other
+--------
+* Patch stack CVEs: PHP 8.5.13, MariaDB 11.4 LTS, pinned images
+* Test runner dependency updates (pest/paratest/phpunit/collision)
+* PHPStan baseline for 7 inherited Guzzle template-type errors
+* Remove CODEOWNERS, code of conduct, contributing and agent instruction
+  files
+
+
+0.17.0
+===========
+November 19, 2026
+
+Features
+--------
+* Directives quest system with chapters I & II (upstream #843), plus
+  resource-collection missions for Directive I and Directive III, the
+  science chapter
+* Functional Starter Aid rewards on /rewards
+
+Bug Fixes
+---------
+* Account for the colony-slot cap in colonise actions (#1516)
+* Current planet selection stored per session (#1288)
+* Character class shown in espionage reports (#1188)
+* Allow tear-down when dependent objects are completed (#1624/#1625)
+* Chat: Reverb config from cached config, reconnect + polling fallback,
+  stop re-sending messages on NOT_AUTHORIZED reply (#1645/#1646/#1651)
+* Fleet event tooltips labeled by ownership, not hardcoded "Own fleet"
+  (#1216)
+* Remove stale hardcoded data-raw mock metadata from battle reports (#1561)
+* Auto-select Recycle mission when it is the only available one (#1514/#1541)
+* Space Dock opens from the Facilities menu shortcut on planets (#1539/#1542)
+* Class-page padding no longer leaks into the fleet event widget (#1004)
+* Battle report loot and debris tooltips show (upstream #296)
+* Incoming foreign fleet intel gated by espionage technology
+* Building queue charges resources at queue time like vanilla OGame
+* Keep planet power balance non-negative in the bot economy brain
+* Directives overlay: dock the Claim All bar and keep completed progress
+  sticky
+
+Other
+--------
+* Issue audits logged against the TODO ledger (#307, #1168, #1513, #305,
+  #1538 — no action needed)
+
+
+0.16.0
+===========
+November 18, 2026
+
+Features
+--------
+* First SpaceShelf release: OGameX base rebranded as SpaceShelf
+* Autonomous bot players (phases 0-6): heartbeat scheduler, economy brain,
+  Collector/General/Discoverer personalities, random human-looking planet
+  names, fleet growth (transports, recycling, crawlers), war & spy AI,
+  expedition loop, class-ship production with the Pathfinder expedition
+  bonus, admin bots page and tuning report
+* Bot defense depth: shield domes, missile silos and ABM stock; moon play
+  with facility line, garrison and transport funding
+* Bot humanization: build-loop habits, transport banks, fusion priority,
+  standing fleet as a hull mix, interplanetary missile strikes for
+  aggressive personalities
+* Officer system: hire officers with Dark Matter from the premium page,
+  hire buttons inside officer cards, colored top-bar icons when hired,
+  profile-based officer upkeep for bots
+* Engineer officer halves surviving defense losses
+* Expedition rewards rebalanced with astrophysics research scaling
+* Laser defense towers scale attack with laser technology research
+* Ambient CSS motion for planets, moons and the overview header
+* Mission event list shown expanded by default
+* TODO.md tracking engine feature gaps and the bot AI roadmap
+
+Bug Fixes
+---------
+* ACS: combat reports delivered to all union members, first-round-wipe
+  dedupe, Reaper-collected debris split between members instead of
+  dropped, docked ACS Defend ships counted for counter-espionage (#1639/#1640)
+* ACS battle reports list each participating fleet separately
+* Expedition battle reports hint Pathfinders instead of Recyclers for
+  deep space debris
+* Research and unit queue completion made atomic with DB transactions
+* Fleet mission processing failures isolated with poison-pill quarantine
+  (upstream #1641)
+* Production factor applied as an exact ratio; fusion burn exempt
+  (#1660/#1661)
+* Wreck field lookup scoped to the owning player (#1537)
+* Admin-role accounts protected from hostile targeting (#1203)
+* Escape user-controlled names in messages, closing a stored XSS (#1648)
+* Chat: alliance membership required for history paging (#1644), refAuthor
+  typo fix (#1650), send endpoint throttled (#1647)
+* WebSocket origins restricted to the game host (#1649)
+* Espionage reports stay readable when the reported player was deleted
+* Scheduler, queue and reverb PHP run as www-data (upstream #1642)
+
+Other
+--------
+* Shop tab and skyscraper banner removed from the in-game layout
+* Upstream deploy and PR preview workflows removed (fork has no such
+  runners; deployments are manual)
+* Player deletion bulk-deletes fleet missions
+* Directives quest-system implementation plan documented
+
+
+0.15.0
+===========
+October 22, 2026
+
+Other
+--------
+* Upstream OGameX release, inherited at fork inception — see
+  https://github.com/lanedirt/OGameX/releases for its release notes
+
+
+0.14.0
+===========
+May 11, 2026
+
+Other
+--------
+* Upstream OGameX release, inherited at fork inception
+
+
+0.13.0
+===========
+December 22, 2025
+
+Other
+--------
+* Upstream OGameX release, inherited at fork inception. Releases 0.1.0
+  through 0.12.0 likewise predate the SpaceShelf fork; their history is
+  preserved in this repository's tags
