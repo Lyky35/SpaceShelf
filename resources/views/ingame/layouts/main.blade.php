@@ -895,7 +895,7 @@
                 var reverbAppKey = "{{ $reverb_config['key'] ?? '' }}";
                 var reverbHost = "{{ $reverb_options['host'] ?? 'localhost' }}";
                 var reverbPort = "{{ $reverb_options['port'] ?? 8080 }}";
-                var reverbScheme = "{{ $reverb_options['scheme'] ?? 'http' }}";
+                var reverbScheme = "{{ $reverb_options['scheme'] ?? '' }}";
                 var chatUrl = "{{ route('chat.send') }}";
                 var chatHistoryUrl = "{{ route('chat.history') }}";
                 var chatUrlLoadMoreMessages = "{{ route('chat.more') }}";

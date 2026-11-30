@@ -27,7 +27,12 @@ class AppServiceProvider extends ServiceProvider
      */
     final public function boot(): void
     {
-        if ($this->app->environment('production')) {
+        // Generated URLs follow the incoming request scheme by default
+        // (TrustProxies in bootstrap/app.php makes this correct behind TLS-
+        // terminating proxies), so an http deployment never leaks https URLs
+        // and an https deployment never leaks http ones. FORCE_HTTPS=true
+        // pins https for deployments that must never serve plain http.
+        if ((bool) config('app.force_https')) {
             URL::forceScheme('https');
         }
 

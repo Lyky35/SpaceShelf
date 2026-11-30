@@ -38,8 +38,13 @@ return [
             'options' => [
                 'host' => env('REVERB_HOST'),
                 'port' => env('REVERB_PORT', 443),
-                'scheme' => env('REVERB_SCHEME', 'https'),
-                'useTLS' => env('REVERB_SCHEME', 'https') === 'https',
+                // Unset REVERB_SCHEME = scheme-following: the browser derives
+                // ws/wss from the page scheme (see main layout + echo.js) and
+                // server-side broadcasts use plain http to the local Reverb
+                // instance. Set REVERB_SCHEME=https when Reverb itself runs
+                // behind TLS and you want both sides pinned.
+                'scheme' => env('REVERB_SCHEME'),
+                'useTLS' => env('REVERB_SCHEME') === 'https',
             ],
             'client_options' => [
                 // Guzzle client options: https://docs.guzzlephp.org/en/stable/request-options.html

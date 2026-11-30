@@ -21,6 +21,19 @@ return Application::configure(basePath: dirname(__DIR__))
         ['middleware' => ['web', 'auth']],
     )
     ->withMiddleware(function (Middleware $middleware) {
+        // Scheme parity: trust the reverse proxy's X-Forwarded-* headers so an
+        // https-served site generates https URLs (assets, redirects, mail and
+        // websocket config) while an http-served site stays on http. Without
+        // this, a TLS-terminating proxy makes every request look like http to
+        // Laravel and the page gets mixed/insecure content. Narrow the list to
+        // your proxy CIDRs via TRUSTED_PROXIES if the app is ever exposed
+        // directly.
+        // The "*" wildcard must stay a plain string: Laravel only triggers its
+        // trust-every-caller fast path for the string form (an array ['*'] is
+        // treated as a literal IP pattern and never matches). Comma-separated
+        // CIDRs in the env string are split by the middleware itself.
+        $middleware->trustProxies(at: trim((string) env('TRUSTED_PROXIES', '*')));
+
         $middleware->prepend(ServerTiming::class);
         // Locale must be APPENDED (not prepended) to the web group so that it executes
         // after StartSession. Prepending would place it before StartSession, making

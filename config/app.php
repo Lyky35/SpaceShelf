@@ -128,5 +128,14 @@ return [
     |--------------------------------------------------------------------------
      */
     'version' => '0.17.2',
+
+    /*
+     * Pin every generated URL to https regardless of how the site is reached.
+     * Off by default: URL generation follows the incoming request scheme
+     * (see TrustProxies in bootstrap/app.php), so an https deployment serves
+     * https and an http deployment stays fully http.
+     */
+    'force_https' => env('FORCE_HTTPS', false),
+
     'discord_alert_webhook' => env('DISCORD_ALERT_WEBHOOK', false),
 ];

@@ -19,7 +19,10 @@
         wsHost: reverbHost,
         wsPort: reverbPort,
         wssPort: reverbPort,
-        forceTLS: reverbScheme === 'https',
+        // Explicit REVERB_SCHEME wins; otherwise the socket follows the page
+        // scheme (https page -> wss, http page -> ws) to avoid mixed content.
+        forceTLS: reverbScheme ? reverbScheme === 'https' : window.location.protocol === 'https:',
+
         enabledTransports: ['ws', 'wss'],
     });
 })();
