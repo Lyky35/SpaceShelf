@@ -29,6 +29,7 @@ use Spatie\Permission\Traits\HasRoles;
  * @property string $username
  * @property string $email
  * @property string $password
+ * @property bool $hide_from_highscore
  * @property string|null $two_factor_secret
  * @property string|null $two_factor_recovery_codes
  * @property string|null $two_factor_confirmed_at
@@ -327,6 +328,8 @@ class User extends Authenticatable
     {
         return [
             'vacation_mode' => 'boolean',
+            'hide_from_highscore' => 'boolean',
+
             'vacation_mode_activated_at' => 'datetime',
             'vacation_mode_until' => 'datetime',
             'dark_matter_last_regen' => 'datetime',

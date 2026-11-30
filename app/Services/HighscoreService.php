@@ -15,6 +15,7 @@ use OGame\Models\Bot;
 use OGame\Models\FleetMission;
 use OGame\Models\Highscore;
 use OGame\Models\Resources;
+use OGame\Models\User;
 
 /**
  * Class Highscore.
@@ -315,8 +316,12 @@ class HighscoreService
         // of the cache key so flipping one takes effect immediately.
         $hiddenBotCount = Bot::where('hide_from_highscore', true)->count();
 
+        // Same opt-out for human players (users.hide_from_highscore); its
+        // count busts the cache exactly like the bot count does.
+        $hiddenUserCount = User::where('hide_from_highscore', true)->count();
+
         return Cache::remember(
-            sprintf('highscores-%s-%d-%s-%d', $this->highscoreType->name, $pageOn, $adminVisible ? '1' : '0', $hiddenBotCount),
+            sprintf('highscores-%s-%d-%s-%d-%d', $this->highscoreType->name, $pageOn, $adminVisible ? '1' : '0', $hiddenBotCount, $hiddenUserCount),
             now()->addMinutes(5),
             function () use ($perPage, $pageOn, $adminVisible) {
                 $parsedHighscores = [];
@@ -338,6 +343,11 @@ class HighscoreService
 
                 // Hide bots whose leaderboard visibility was turned off.
                 $query->whereDoesntHave('player.bot', function ($q) {
+                    $q->where('hide_from_highscore', true);
+                });
+
+                // Hide human players who opted out of the leaderboard.
+                $query->whereDoesntHave('player', function ($q) {
                     $q->where('hide_from_highscore', true);
                 });
 
