@@ -9,6 +9,7 @@ use OGame\Http\Middleware\CheckFirstLogin;
 use OGame\Http\Middleware\CloudflareForwardedProto;
 use OGame\Http\Middleware\GlobalGame;
 use OGame\Http\Middleware\Locale;
+use OGame\Http\Middleware\SecurityHeaders;
 use OGame\Http\Middleware\ServerTiming;
 
 return Application::configure(basePath: dirname(__DIR__))
@@ -43,7 +44,12 @@ return Application::configure(basePath: dirname(__DIR__))
         // prepends.
         $middleware->prepend(CloudflareForwardedProto::class);
 
+        // Browser hardening headers on every response (appended so it decorates
+        // the final response, AJAX/JSON replies included).
+        $middleware->append(SecurityHeaders::class);
+
         $middleware->prepend(ServerTiming::class);
+
         // Locale must be APPENDED (not prepended) to the web group so that it executes
         // after StartSession. Prepending would place it before StartSession, making
         // $request->hasSession() return false and breaking session-based locale reading.
