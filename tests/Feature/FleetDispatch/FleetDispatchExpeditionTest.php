@@ -460,11 +460,10 @@ class FleetDispatchExpeditionTest extends FleetDispatchTestCase
         Highscore::query()->update(['general' => 0]);
 
         // Create a highscore record with 100.000.000 points to test max resource find.
-        $highscore = Highscore::create([
-            'player_id' => $this->planetPlayer()->getId(),
-            'general' => 100000000,
-        ]);
-        $highscore->save();
+        Highscore::updateOrCreate(
+            ['player_id' => $this->planetPlayer()->getId()],
+            ['general' => 100000000],
+        );
 
         // Send the expedition mission with 1000 large cargos.
         $this->sendTestExpedition(true);
@@ -484,7 +483,7 @@ class FleetDispatchExpeditionTest extends FleetDispatchTestCase
         $this->planetService->reloadPlanet();
 
         // Delete the highscore record to not interfere with other tests.
-        $highscore->delete();
+        Highscore::where('player_id', $this->planetPlayer()->getId())->delete();
 
         // Get the return trip mission for the original mission
         // and assert that at least one resource type is >= 500000 (adjusted for crystal and deut ratio)
@@ -517,11 +516,10 @@ class FleetDispatchExpeditionTest extends FleetDispatchTestCase
         Highscore::query()->update(['general' => 0]);
 
         // Create a highscore record with 100.000.000 points.
-        $highscore = Highscore::create([
-            'player_id' => $this->planetPlayer()->getId(),
-            'general' => 100000000,
-        ]);
-        $highscore->save();
+        Highscore::updateOrCreate(
+            ['player_id' => $this->planetPlayer()->getId()],
+            ['general' => 100000000],
+        );
 
         // Send the expedition mission with only 4 large cargos.
         $unitCollection = new UnitCollection();
@@ -543,7 +541,7 @@ class FleetDispatchExpeditionTest extends FleetDispatchTestCase
         $this->planetService->reloadPlanet();
 
         // Delete the highscore record to not interfere with other tests.
-        $highscore->delete();
+        Highscore::where('player_id', $this->planetPlayer()->getId())->delete();
 
         // Get the return trip mission for the original mission
         // and assert that total resources is exactly 100k (limited by cargo capacity)
@@ -572,11 +570,10 @@ class FleetDispatchExpeditionTest extends FleetDispatchTestCase
         Highscore::query()->update(['general' => 0]);
 
         // Create a highscore record with only 1 point.
-        $highscore = Highscore::create([
-            'player_id' => $this->planetPlayer()->getId(),
-            'general' => 1,
-        ]);
-        $highscore->save();
+        Highscore::updateOrCreate(
+            ['player_id' => $this->planetPlayer()->getId()],
+            ['general' => 1],
+        );
 
         // Send the expedition mission with 1000 large cargos.
         $this->sendTestExpedition(true);
@@ -600,7 +597,7 @@ class FleetDispatchExpeditionTest extends FleetDispatchTestCase
         $this->planetService->reloadPlanet();
 
         // Delete the highscore record to not interfere with other tests.
-        $highscore->delete();
+        Highscore::where('player_id', $this->planetPlayer()->getId())->delete();
 
         // Get the return trip mission for the original mission
         // and assert that total resources is less than 100k (limited by low player points)
