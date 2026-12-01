@@ -254,7 +254,20 @@ class ScoreHistoryService
             return ['dates' => [], 'series' => []];
         }
 
-        $dates = DB::table($historyTable)->distinct()->orderBy('date')->pluck('date')->all();
+        // Charts render 4-6 axis labels, so snapshots older than ~30 days
+        // carry query weight without chart value. Window everything off the
+        // latest snapshot date (top-N ranking still uses the full latest day).
+        $windowTimestamp = strtotime($latestDate . ' -30 days');
+        $windowStart = $windowTimestamp !== false
+            ? date('Y-m-d', $windowTimestamp)
+            : (string) $latestDate;
+
+        $dates = DB::table($historyTable)
+            ->where('date', '>=', $windowStart)
+            ->distinct()
+            ->orderBy('date')
+            ->pluck('date')
+            ->all();
 
         $topSubjectsQuery = DB::table($historyTable)
             ->join($subjectTable, "{$subjectTable}.id", '=', "{$historyTable}.{$subjectIdColumn}")
@@ -270,6 +283,7 @@ class ScoreHistoryService
         $topSubjects = $topSubjectsQuery->get();
 
         $history = DB::table($historyTable)
+            ->where('date', '>=', $windowStart)
             ->whereIn($subjectIdColumn, $topSubjects->pluck('id'))
             ->orderBy('date')
             ->get()
@@ -299,7 +313,18 @@ class ScoreHistoryService
      */
     public function shipTimeline(): array
     {
+        // Same 30-day window as the per-subject timelines.
+        $latestDate = DB::table('score_histories')->max('date');
+        $windowStart = null;
+        if ($latestDate !== null) {
+            $windowTimestamp = strtotime($latestDate . ' -30 days');
+            $windowStart = $windowTimestamp !== false
+                ? date('Y-m-d', $windowTimestamp)
+                : (string) $latestDate;
+        }
+
         $rows = DB::table('score_histories')
+            ->when($windowStart !== null, fn ($query) => $query->where('date', '>=', $windowStart))
             ->select('date', DB::raw('SUM(ships_built) as ships_built, SUM(ships_destroyed) as ships_destroyed'))
             ->groupBy('date')
             ->orderBy('date')

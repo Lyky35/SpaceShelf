@@ -3,6 +3,7 @@
 namespace OGame\Http\Controllers;
 
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\View\View;
 use OGame\Services\HighscoreService;
 use OGame\Services\PlayerService;
@@ -26,7 +27,12 @@ class HighscoreController extends OGameController
         return view('ingame.highscore.index')->with([
             'initialContent' => $this->ajax($request, $player, $highscoreService),
             // Daily snapshot timelines for the per-tab graphs (see statscharts.js).
-            'stats_timelines' => $this->buildStatsTimelines($scoreHistoryService),
+            // Cached like the list itself: rebuilding costs ~50 queries.
+            'stats_timelines' => Cache::remember(
+                'highscore-stats-timelines',
+                now()->addMinutes(5),
+                fn (): array => $this->buildStatsTimelines($scoreHistoryService),
+            ),
             'stats_subtitles' => $this->buildStatsSubtitles(),
         ]);
     }
