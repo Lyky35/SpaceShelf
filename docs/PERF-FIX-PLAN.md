@@ -5,6 +5,9 @@ Companion to the TODO.md "Query performance audit" section. The index migration
 CODE fixes as independent work packages (WP) so they can be picked, ordered, or
 skipped individually.
 
+**Status (2026-12-01):** WP3 (all), WP4e, WP5d, WP5e and WP7 shipped in
+`d47f4aa6`..`6ca25e42`. WP1, WP2, WP4a-d, WP5a-c, WP6 open.
+
 Baseline facts that shape the designs:
 
 - `PlayerServiceFactory` / `PlanetServiceFactory` are per-request singletons

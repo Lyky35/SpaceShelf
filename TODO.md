@@ -377,17 +377,24 @@ poll composite on `jobs`). Remaining CODE-level fixes, ranked by impact:
 - [ ] Fleet event list/box (polled constantly): fresh planet/player service
       load per mission row (FleetEventsController.php:226) and User::find
       per union member fleet (:495) — batch the lookups per request.
-- [ ] Messages page: ~11-12 COUNT queries per render
+- [x] Messages page: ~11-12 COUNT queries per render
       (MessagesController.php:25-32, acknowledged in code), per-row save()
       loop when marking viewed (MessageService.php:197 — one bulk UPDATE
       instead), battle/espionage report models lazy-load per row, and the
       prev/next context plucks EVERY message id in a subtab (:334 — unbounded).
+      (Shipped 2026-12-01: one GROUP BY key-count map feeds all tab/subtab
+      counts, bulk mark-viewed, keyset prev/next on the (user_id,key,created_at)
+      index, report read paths stop busting the service caches. Remaining:
+      per-row report model lazy-loads.)
 - [ ] Highscore: getHighscorePlayers rebuilds a full PlayerService per row
       (HighscoreService.php:354) and the score calc runs the identical
       fleet_missions query 3x per player (:80/:116/:160); the stats
       timelines add ~50 uncached queries per page load
       (HighscoreController.php:66); ScoreHistoryService.php:272 fetches
       every snapshot row for the top-15 with no date window.
+      (Shipped 2026-12-01: timelines windowed to 30 days + page-level 5-min
+      cache. Remaining: per-row rebuild, 3x fleet query dedup, rank cron
+      rewrite — see docs/PERF-FIX-PLAN.md WP4a-d.)
 - [ ] GenerateHighscoreRanks rewrites ALL rank rows (one single-row UPDATE
       per row per type, 8 passes every 5 min) with no withoutOverlapping
       (GenerateHighscoreRanks.php:27,117) — needs chunked bulk updates +
@@ -396,14 +403,22 @@ poll composite on `jobs`). Remaining CODE-level fixes, ranked by impact:
       executed TWICE per heartbeat (WarPolicy.php:1075-1141);
       ColonisationTargetFinder probes up to 600 single-row planet SELECTs
       per attempt (ColonisationTargetFinder.php:47).
-- [ ] DarkMatterRegenerate (every 5 min) materialises all eligible users
+      (Shipped 2026-12-01: colonisation probing is now one query per
+      candidate system. scanTargets batching remains.)
+- [x] DarkMatterRegenerate (every 5 min) materialises all eligible users
       with no index on dark_matter_last_regen (DarkMatterService.php:212).
+      (Shipped 2026-12-01: chunkById over eligible users; per-user
+      transaction + lock unchanged.)
 - [ ] The arrival sweep ACS-Defend branch whereRaw(time_arrival -
       time_holding <= now) is non-sargable (FleetMissionService.php:431) —
       persist a due_at column at dispatch (or generated column) and index it.
-- [ ] GlobalGame middleware fires the due-moves query twice per request
+- [x] GlobalGame middleware fires the due-moves query twice per request
       (:66 and :77); IngameMainComposer hydrates the whole alliance member
       list per page load just for the online-count badge (:163).
+      (Shipped 2026-12-01: badge is now two SQL COUNTs; the two middleware
+      queries differ in shape (global due vs current-planet pending), the
+      new (processed,canceled,time_arrive) index on planet_moves covers the
+      scan — no further merge needed.)
 
 ## Open design decisions (plan doc §12, some answered by current setup)
 
