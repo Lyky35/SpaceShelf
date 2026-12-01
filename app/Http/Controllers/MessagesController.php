@@ -20,8 +20,7 @@ class MessagesController extends OGameController
     {
         $this->setBodyId('messages');
 
-        // Get unread message count for each tab.
-        // TODO: optimize this to get all unread messages count for all tabs in one query.
+        // Get unread message count for each tab (single GROUP BY map under the hood).
         $unread_messages_count = [
             'fleets' => $messageService->getUnreadMessagesCountForTab('fleets'),
             'communication' => $messageService->getUnreadMessagesCountForTab('communication'),
@@ -59,7 +58,6 @@ class MessagesController extends OGameController
 
         switch ($tab) {
             case 'fleets':
-                // TODO: optimize this to get all unread messages count for all tabs in one query.
                 $unread_messages_count = [
                     'espionage' => $messageService->getUnreadMessagesCountForSubTab('fleets', 'espionage'),
                     'combat_reports' => $messageService->getUnreadMessagesCountForSubTab('fleets', 'combat_reports'),

@@ -3,6 +3,7 @@
 namespace OGame\Services;
 
 use Exception;
+use Illuminate\Support\Facades\DB;
 use InvalidArgumentException;
 use OGame\Factories\GameMessageFactory;
 use OGame\GameMessages\Abstracts\GameMessage;
@@ -52,6 +53,47 @@ class MessageService
             'favorites',
         ],
     ];
+
+    /**
+     * Memo of unread message counts per message key, loaded with a single
+     * GROUP BY query per request. Invalidated by every viewed-state write.
+     *
+     * @var array<string, int>|null
+     */
+    private array|null $unreadKeyCounts = null;
+
+    /**
+     * Unread message counts per message key for the current player.
+     * Tab and subtab unread counts are summed from this map instead of
+     * running one COUNT query per tab.
+     *
+     * @return array<string, int>
+     */
+    private function getUnreadKeyCounts(): array
+    {
+        if ($this->unreadKeyCounts === null) {
+            /** @var array<string, int> $counts */
+            $counts = Message::where('user_id', $this->player->getId())
+                ->where('viewed', 0)
+                ->select('key', DB::raw('COUNT(*) as unread_count'))
+                ->groupBy('key')
+                ->pluck('unread_count', 'key')
+                ->map(fn ($count) => (int) $count)
+                ->all();
+
+            $this->unreadKeyCounts = $counts;
+        }
+
+        return $this->unreadKeyCounts;
+    }
+
+    /**
+     * Drop the memoized unread counts; call after any viewed-state change.
+     */
+    private function invalidateUnreadKeyCounts(): void
+    {
+        $this->unreadKeyCounts = null;
+    }
 
     /**
      * MessageService constructor.
@@ -205,10 +247,16 @@ class MessageService
             $gameMessages[] = GameMessageFactory::createGameMessage($message);
         }
 
-        // When the messages are loaded, mark them as viewed.
-        foreach ($paginator->items() as $message) {
-            $message->viewed = 1;
-            $message->save();
+        // When the messages are loaded, mark them as viewed in one bulk
+        // update (the GameMessage clones above already captured the unread
+        // styling state).
+        $pageIds = array_map(fn ($message) => $message->getKey(), $paginator->items());
+        if ($pageIds !== []) {
+            Message::where('user_id', $this->player->getId())
+                ->whereIn('id', $pageIds)
+                ->update(['viewed' => 1]);
+
+            $this->invalidateUnreadKeyCounts();
         }
 
         return [
@@ -261,13 +309,16 @@ class MessageService
      */
     public function getUnreadMessagesCountForTab(string $tab): int
     {
-        // Get all keys for the tab.
+        // Sum the per-key unread counts from the single GROUP BY map.
         $messageKeys = GameMessageFactory::GetGameMessageKeysByTab($tab);
+        $unreadCounts = $this->getUnreadKeyCounts();
 
-        return Message::where('user_id', $this->player->getId())
-            ->whereIn('key', $messageKeys)
-            ->where('viewed', 0)
-            ->count();
+        $total = 0;
+        foreach ($messageKeys as $key) {
+            $total += $unreadCounts[$key] ?? 0;
+        }
+
+        return $total;
     }
 
     /**
@@ -279,13 +330,16 @@ class MessageService
      */
     public function getUnreadMessagesCountForSubTab(string $tab, string $subtab): int
     {
-        // Get all keys for the subtab.
+        // Sum the per-key unread counts from the single GROUP BY map.
         $messageKeys = GameMessageFactory::GetGameMessageKeysByTab($tab, $subtab);
+        $unreadCounts = $this->getUnreadKeyCounts();
 
-        return Message::where('user_id', $this->player->getId())
-            ->whereIn('key', $messageKeys)
-            ->where('viewed', 0)
-            ->count();
+        $total = 0;
+        foreach ($messageKeys as $key) {
+            $total += $unreadCounts[$key] ?? 0;
+        }
+
+        return $total;
     }
 
     /**
@@ -299,6 +353,8 @@ class MessageService
         Message::where('id', $messageId)
             ->where('user_id', $this->player->getId())
             ->delete();
+
+        $this->invalidateUnreadKeyCounts();
     }
 
     /**
@@ -329,33 +385,55 @@ class MessageService
             $subtab = $gameMessage->getSubtab();
         }
 
-        // Get all message IDs for this subtab, ordered by created_at DESC then id DESC (newest first, consistent ordering)
+        // Ordered view of the subtab: created_at DESC, id DESC (the id
+        // tiebreaker keeps navigation stable for identical timestamps).
+        // Prev/next/first/last are resolved with keyset lookups on the
+        // (user_id, key, created_at) index instead of plucking every id.
         $messageKeys = GameMessageFactory::GetGameMessageKeysByTab($tab, $subtab);
-        $allMessageIds = Message::where('user_id', $this->player->getId())
-            ->whereIn('key', $messageKeys)
-            ->orderBy('created_at', 'desc')
-            ->pluck('id')
-            ->toArray();
+        $userId = $this->player->getId();
+        $currentId = (int) $currentMessage->getKey();
+        $createdAt = $currentMessage->created_at;
 
-        $totalCount = count($allMessageIds);
-        $currentIndexRaw = array_search($messageId, $allMessageIds, true);
+        $subtabQuery = fn () => Message::where('user_id', $userId)
+            ->whereIn('key', $messageKeys);
 
-        // If message not found in the list (shouldn't happen), default to first position
-        if ($currentIndexRaw === false) {
-            $currentIndexRaw = 0;
-        }
+        $newerThan = fn ($query) => $query->where(function ($q) use ($createdAt, $currentId) {
+            $q->where('created_at', '>', $createdAt)
+                ->orWhere(function ($sub) use ($createdAt, $currentId) {
+                    $sub->where('created_at', '=', $createdAt)
+                        ->where('id', '>', $currentId);
+                });
+        });
 
-        $currentIndex = (int) $currentIndexRaw;
+        $olderThan = fn ($query) => $query->where(function ($q) use ($createdAt, $currentId) {
+            $q->where('created_at', '<', $createdAt)
+                ->orWhere(function ($sub) use ($createdAt, $currentId) {
+                    $sub->where('created_at', '=', $createdAt)
+                        ->where('id', '<', $currentId);
+                });
+        });
 
-        // Calculate navigation IDs (1-based index for display)
-        $firstId = $totalCount > 0 ? $allMessageIds[0] : null;
-        $lastId = $totalCount > 0 ? $allMessageIds[$totalCount - 1] : null;
-        $prevId = $currentIndex > 0 ? $allMessageIds[$currentIndex - 1] : null;
-        $nextId = ($currentIndex < ($totalCount - 1)) ? $allMessageIds[$currentIndex + 1] : null;
+        $totalCount = $subtabQuery()->count();
+        $newerCount = $newerThan($subtabQuery())->count();
+
+        // If the message is somehow not part of the set, default to first position.
+        $currentIndex = min($newerCount, max(0, $totalCount - 1));
+
+        $firstId = $subtabQuery()
+            ->orderByDesc('created_at')->orderByDesc('id')->value('id');
+        $lastId = $subtabQuery()
+            ->orderBy('created_at')->orderBy('id')->value('id');
+        $prevId = $newerThan($subtabQuery())
+            ->orderBy('created_at')->orderBy('id')->value('id');
+        $nextId = $olderThan($subtabQuery())
+            ->orderByDesc('created_at')->orderByDesc('id')->value('id');
 
         // Mark the current message as viewed
-        $currentMessage->viewed = 1;
-        $currentMessage->save();
+        Message::where('id', $currentId)
+            ->where('user_id', $userId)
+            ->update(['viewed' => 1]);
+
+        $this->invalidateUnreadKeyCounts();
 
         return [
             'message' => $gameMessage,

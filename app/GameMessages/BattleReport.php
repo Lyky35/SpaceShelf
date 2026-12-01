@@ -161,7 +161,7 @@ class BattleReport extends GameMessage
         } else {
             // Real player - try to load from database
             try {
-                $attacker = $this->playerServiceFactory->make($attackerPlayerId, true);
+                $attacker = $this->playerServiceFactory->make($attackerPlayerId);
                 $attacker_name = $attacker->getUsername(false);
             } catch (Throwable $e) {
                 // If attacker can't be loaded (e.g., user deleted), use "Unknown"
@@ -179,7 +179,7 @@ class BattleReport extends GameMessage
         } elseif ($attackerPlanetId !== null) {
             // Try to load from database for real players
             try {
-                $attackerPlanet = $this->planetServiceFactory->make($attackerPlanetId, true);
+                $attackerPlanet = $this->planetServiceFactory->make($attackerPlanetId);
                 if ($attackerPlanet !== null) {
                     $attacker_planet_name = $attackerPlanet->getPlanetName();
                     $attacker_planet_coords = $attackerPlanet->getPlanetCoordinates()->asString();
