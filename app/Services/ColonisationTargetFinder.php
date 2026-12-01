@@ -2,8 +2,8 @@
 
 namespace OGame\Services;
 
-use OGame\Factories\PlanetServiceFactory;
 use OGame\GameConstants\UniverseConstants;
+use OGame\Models\Planet;
 use OGame\Models\Planet\Coordinate;
 
 /**
@@ -32,7 +32,6 @@ final class ColonisationTargetFinder
     private const POSITION_ORDER = [7, 8, 6, 9, 5, 10, 4, 11, 3, 12, 2, 13, 1, 14, 15];
 
     public function __construct(
-        private PlanetServiceFactory $planetServiceFactory,
         private SettingsService $settingsService,
     ) {
     }
@@ -127,6 +126,15 @@ final class ColonisationTargetFinder
     }
 
     /**
+     * Occupied positions per "galaxy:system", lazily loaded with ONE query
+     * per candidate system (the (galaxy, system, planet, planet_type) unique
+     * index prefix covers it) instead of one point SELECT per position probe.
+     *
+     * @var array<string, array<int, int>>
+     */
+    private array $occupiedPositions = [];
+
+    /**
      * Check whether a planet or moon already occupies the coordinate.
      *
      * @param Coordinate $coordinate
@@ -134,7 +142,18 @@ final class ColonisationTargetFinder
      */
     private function isOccupied(Coordinate $coordinate): bool
     {
-        return $this->planetServiceFactory->planetExistsAtCoordinate($coordinate);
+        $key = $coordinate->galaxy . ':' . $coordinate->system;
+
+        if (!isset($this->occupiedPositions[$key])) {
+            $this->occupiedPositions[$key] = Planet::where('galaxy', $coordinate->galaxy)
+                ->where('system', $coordinate->system)
+                ->pluck('planet')
+                ->unique()
+                ->values()
+                ->all();
+        }
+
+        return in_array($coordinate->position, $this->occupiedPositions[$key], true);
     }
 
     /**

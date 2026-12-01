@@ -208,20 +208,22 @@ class DarkMatterService
 
         $regenPeriod = (int)$this->settingsService->get('dark_matter_regen_period', 604800);
 
-        // Get users who need regeneration
-        $users = User::where(function ($query) use ($regenPeriod) {
+        // Get users who need regeneration. Chunked by id so the whole universe
+        // is never materialized; paging by id (not the mutated regen column)
+        // keeps users from reappearing in later chunks.
+        User::where(function ($query) use ($regenPeriod) {
             $query->whereNull('dark_matter_last_regen')
                 ->orWhere('dark_matter_last_regen', '<=', now()->subSeconds($regenPeriod));
-        })->get();
-
-        foreach ($users as $user) {
-            try {
-                $this->processRegeneration($user);
-            } catch (Exception $e) {
-                // Log error but continue processing other users
-                logger()->error("Failed to process regeneration for user {$user->id}: {$e->getMessage()}");
+        })->chunkById(100, function ($users) {
+            foreach ($users as $user) {
+                try {
+                    $this->processRegeneration($user);
+                } catch (Exception $e) {
+                    // Log error but continue processing other users
+                    logger()->error("Failed to process regeneration for user {$user->id}: {$e->getMessage()}");
+                }
             }
-        }
+        });
     }
 
     /**
