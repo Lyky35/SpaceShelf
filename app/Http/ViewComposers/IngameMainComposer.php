@@ -8,8 +8,7 @@ use Illuminate\Support\Facades\App;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Date;
 use OGame\Facades\AppUtil;
-use OGame\Models\Alliance;
-use OGame\Models\AllianceMember;
+use OGame\Models\BuddyRequest;
 use OGame\Models\User;
 use OGame\Services\BuddyService;
 use OGame\Services\ChatService;
@@ -150,33 +149,44 @@ class IngameMainComposer
 
     /**
      * Get the total number of online contacts (buddies + alliance members).
+     *
+     * Counted in SQL instead of hydrating every buddy request and alliance
+     * member model on every in-game page render just for the badge.
+     * "Online" mirrors User::isOnline(): users.time (string-typed unix
+     * timestamp) within 900 seconds — CAST keeps the comparison numeric.
      */
     private function getOnlineContactsCount(): int
     {
         $userId = (int) auth()->id();
+        $onlineCutoff = time() - 900;
 
-        // Count online buddies
-        $onlineBuddies = $this->buddyService->getOnlineBuddiesCount($userId);
+        // Counterpart user ids of accepted buddy requests (one small query).
+        $buddyUserIds = BuddyRequest::where('status', BuddyRequest::STATUS_ACCEPTED)
+            ->where(function ($query) use ($userId) {
+                $query->where('sender_user_id', $userId)
+                    ->orWhere('receiver_user_id', $userId);
+            })
+            ->get(['sender_user_id', 'receiver_user_id'])
+            ->map(fn ($request) => (int) $request->sender_user_id === $userId
+                ? (int) $request->receiver_user_id
+                : (int) $request->sender_user_id)
+            ->all();
 
-        // Count online alliance members (excluding self and buddies)
+        $onlineBuddies = 0;
+        if ($buddyUserIds !== []) {
+            $onlineBuddies = User::whereIn('id', $buddyUserIds)
+                ->whereRaw('CAST(`time` AS SIGNED) >= ?', [$onlineCutoff])
+                ->count();
+        }
+
+        // Online alliance members, excluding self and buddies (as before).
         $onlineAllianceMembers = 0;
-        $user = User::find($userId);
-        if ($user && $user->alliance_id && $user->alliance) {
-            /** @var Alliance $alliance */
-            $alliance = $user->alliance;
-            $buddyUserIds = $this->buddyService->getBuddies($userId)->map(function ($req) use ($userId) {
-                return $req->sender_user_id === $userId ? $req->receiver_user_id : $req->sender_user_id;
-            })->toArray();
-
-            $onlineAllianceMembers = $alliance->members()
-                ->where('user_id', '!=', $userId)
-                ->whereNotIn('user_id', $buddyUserIds)
-                ->with('user')
-                ->get()
-                ->filter(function ($member) {
-                    /** @var AllianceMember $member */
-                    return $member->user && $member->user->isOnline();
-                })
+        $allianceId = User::where('id', $userId)->value('alliance_id');
+        if ($allianceId !== null) {
+            $onlineAllianceMembers = User::where('alliance_id', $allianceId)
+                ->where('id', '!=', $userId)
+                ->whereNotIn('id', $buddyUserIds)
+                ->whereRaw('CAST(`time` AS SIGNED) >= ?', [$onlineCutoff])
                 ->count();
         }
 
