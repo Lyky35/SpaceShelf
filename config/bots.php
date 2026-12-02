@@ -298,6 +298,52 @@ return [
             'score_ceiling_factor' => 0.6,
         ],
 
+        // Farming AFK accounts (fork-original, best-effort, NOT documented
+        // upstream): players who have not logged in for `inactive_days`
+        // (the same 7-day signal the galaxy grid shows humans, read from
+        // the public last-login column) are everyone's prey — even the
+        // mild profiles take a swipe when the dice agree. Defended farms
+        // get missile softening first, and the harvest repeats (through
+        // the usual intel refresh + battle-sim gates) until the reports
+        // stop showing loot worth a launch.
+        'farm' => [
+            'enabled' => true,
+
+            // Days without login before an account counts as farmable.
+            'inactive_days' => 7,
+
+            // Personalities at or above this aggression may farm (the
+            // mild profiles still never attack active targets).
+            'min_aggression' => 0.2,
+
+            // Extra dice per visit, rolled only when the normal raid dice
+            // failed AND at least one AFK account is in the scan queue.
+            'raid_chance' => 0.5,
+
+            // AFK targets are exempt from the loot score band's FLOOR
+            // (weak prey is the point); the ceiling still protects from
+            // whale-poking.
+            'waive_score_floor' => true,
+
+            // Retarget cooldown against AFK accounts (peacetime default
+            // is 12 h) — farmers circle back the same day.
+            'cooldown_hours' => 4,
+
+            // AFK targets bypass the 48 h avoid list: a farmer facing a
+            // defended base answers with missile softening, not fear.
+            // The battle sim still gates every fleet launch.
+            'ignore_avoid_list' => true,
+
+            // Softening a defended AFK target draws a missile salvo with
+            // this chance per visit (vs the standard 35 % for active
+            // targets) — personalities at missiles.min_aggression only.
+            'missile_chance' => 0.6,
+
+            // Loot floor for AFK targets (vs loot.min_value): farm them
+            // until the reports show nothing worth collecting.
+            'min_loot' => 2000,
+        ],
+
         'loot' => [
             // Minimum resources + debris (from the latest own spy report)
             // worth launching an attack over.

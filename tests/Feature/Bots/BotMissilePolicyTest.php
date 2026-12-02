@@ -6,6 +6,7 @@ use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Date;
 use OGame\Bots\Brain\BotBrain;
 use OGame\Bots\Brain\SnapshotBuilder;
+use OGame\Bots\Brain\WarTarget;
 use OGame\Factories\PlayerServiceFactory;
 use OGame\Models\Bot;
 use OGame\Models\FleetMission;
@@ -288,7 +289,7 @@ class BotMissilePolicyTest extends IsolatedAccountTestCase
             $this->warPolicy(),
             $snapshot,
             $bot->personalityObject(),
-            [$target],
+            [new WarTarget(coordinate: $target, userId: 0, isBot: false, generalScore: 50000)],
             3600,
         );
 
@@ -318,7 +319,7 @@ class BotMissilePolicyTest extends IsolatedAccountTestCase
             $this->warPolicy(),
             resolve(SnapshotBuilder::class)->build($this->reloadPlayer($bot)),
             $bot->personalityObject(),
-            [$secondTarget],
+            [new WarTarget(coordinate: $secondTarget, userId: 0, isBot: false, generalScore: 50000)],
             3600,
         );
 

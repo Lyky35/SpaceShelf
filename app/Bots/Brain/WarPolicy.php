@@ -640,16 +640,32 @@ final class WarPolicy
      */
     private function raid(BrainSnapshot $snapshot, Personality $personality): int
     {
-        if ($personality->aggression < (float) config('bots.war.min_aggression_attack', 0.4)) {
+        $attackGate = (float) config('bots.war.min_aggression_attack', 0.4);
+        $farming = (bool) config('bots.war.farm.enabled', true)
+            && $personality->aggression >= (float) config('bots.war.farm.min_aggression', 0.2);
+
+        if ($personality->aggression < $attackGate && !$farming) {
             return 0;
         }
 
-        $probability = min(
-            100.0,
-            $personality->aggression * 100 * (float) config('bots.war.raid_probability_scale', 0.4),
-        );
+        $targets = $this->scanTargets($snapshot, $personality);
+
+        $probability = $personality->aggression >= $attackGate
+            ? min(100.0, $personality->aggression * 100 * (float) config('bots.war.raid_probability_scale', 0.4))
+            : 0.0;
         if (random_int(1, 100) > $probability) {
-            return 0;
+            // The farm dice (fork-original): a visit that is not in a
+            // raiding mood still takes a free swipe — but only if the
+            // scan actually spotted AFK accounts, and only for them.
+            $hasFarmTarget = $farming
+                && (bool) array_filter($targets, static fn (WarTarget $t): bool => $t->inactive);
+
+            if (
+                !$hasFarmTarget
+                || random_int(1, 100) > (int) round((float) config('bots.war.farm.raid_chance', 0.5) * 100)
+            ) {
+                return 0;
+            }
         }
 
         $minValue = (float) config('bots.war.loot.min_value', 20000);
@@ -682,19 +698,27 @@ final class WarPolicy
         $missions = 0;
         $simulatedTargets = 0;
 
-        /** @var array<int, Coordinate> $softTargets */
+        /** @var array<int, WarTarget> $softTargets */
         $softTargets = [];
 
-        foreach ($this->scanTargets($snapshot, $personality) as $target) {
+        foreach ($targets as $target) {
             if ($missions >= $maxMissions || $simulatedTargets >= $maxSimTargets) {
                 break;
             }
 
+            // The mild profiles farm; they never attack active accounts.
+            if (!$target->inactive && $personality->aggression < $attackGate) {
+                continue;
+            }
+
             // Being at war shortens the retarget cooldown against that
-            // specific enemy — wars mean hit them again, faster (best-effort).
+            // specific enemy, and an AFK farm gets the same fast circle
+            // back — wars and farms mean hit them again, faster.
             $attackCooldown = $target->war
                 ? (int) config('bots.war.diplomacy.war_retarget_hours', 4) * 3600
-                : $cooldownSeconds;
+                : ($target->inactive && $farming
+                    ? (int) config('bots.war.farm.cooldown_hours', 4) * 3600
+                    : $cooldownSeconds);
 
             if ($this->recentlyAttacked($player, $target->coordinate, $attackCooldown)) {
                 continue;
@@ -709,12 +733,25 @@ final class WarPolicy
                 continue;
             }
 
-            if ($this->avoided($player, $target->coordinate, $now)) {
+            // A farmer facing a defended base answers with missile
+            // softening, not with the 48 h fear response the avoid list
+            // encodes; the battle sim still gates every fleet launch.
+            if (
+                $this->avoided($player, $target->coordinate, $now)
+                && !($farming && $target->inactive && (bool) config('bots.war.farm.ignore_avoid_list', true))
+            ) {
                 continue;
             }
 
+            $lootFloor = $minValue;
+            if ($farming && $target->inactive) {
+                // Farms are worked until the reports stop showing loot
+                // worth a launch — well below the peacetime loot floor.
+                $lootFloor = min($minValue, (float) config('bots.war.farm.min_loot', 2000));
+            }
+
             $loot = $this->lootValue($player, $target->coordinate, $now);
-            if ($loot === null || $loot < $minValue) {
+            if ($loot === null || $loot < $lootFloor) {
                 continue;
             }
 
@@ -830,7 +867,7 @@ final class WarPolicy
                 $undefendable &&
                 count($softTargets) < (int) config('bots.war.missiles.max_soft_targets', 2)
             ) {
-                $softTargets[] = $target->coordinate;
+                $softTargets[] = $target;
             }
         }
 
@@ -848,9 +885,13 @@ final class WarPolicy
      * biggest fleet fraction would lose the battle sim — a defended loot
      * pin. A human does not shrug and log off; they drop an interplanetary
      * missile salvo on the guns keeping them out and try the raid again
-     * once the craters are in (loot survives an IGM hit). Fires one volley
-     * at the first qualifying soft target, from the planet with the
-     * biggest interplanetary missile bank.
+     * once the craters are in (loot survives an IGM hit). AFK farm targets
+     * get softening more eagerly than active ones (`farm.missile_chance`)
+     * and on the shorter farm retarget clock. Fires one volley at the
+     * first qualifying soft target, from the planet with the biggest
+     * interplanetary missile bank.
+     *
+     * @param array<int, WarTarget> $softTargets
      */
     private function missileVolley(
         BrainSnapshot $snapshot,
@@ -862,9 +903,21 @@ final class WarPolicy
             return 0;
         }
 
-        $probability = (float) config('bots.war.missiles.probability', 0.35) * 100;
+        /** @var WarTarget $softTarget */
+        $softTarget = $softTargets[0];
+        $coordinate = $softTarget->coordinate;
 
-        if (random_int(1, 100) > (int) round($probability)) {
+        $probability = (float) config('bots.war.missiles.probability', 0.35);
+        $volleyCooldown = $cooldownSeconds;
+        if (
+            $softTarget->inactive &&
+            (bool) config('bots.war.farm.enabled', true)
+        ) {
+            $probability = max($probability, (float) config('bots.war.farm.missile_chance', 0.6));
+            $volleyCooldown = (int) config('bots.war.farm.cooldown_hours', 4) * 3600;
+        }
+
+        if (random_int(1, 100) > (int) round($probability * 100)) {
             return 0;
         }
 
@@ -872,10 +925,7 @@ final class WarPolicy
         $volleySize = (int) config('bots.war.missiles.volley_size', 10);
         $player = $snapshot->player;
 
-        /** @var array<int, Coordinate> $softTargets */
-        $coordinate = $softTargets[0];
-
-        if ($this->recentlyAttacked($player, $coordinate, $cooldownSeconds, [self::MISSION_TYPE_MISSILE])) {
+        if ($this->recentlyAttacked($player, $coordinate, $volleyCooldown, [self::MISSION_TYPE_MISSILE])) {
             return 0;
         }
 
@@ -1083,10 +1133,13 @@ final class WarPolicy
         $targets = array_values($targets);
         shuffle($targets);
 
-        // War partners always sort to the front of the scan/raid queue.
-        // usort is stable since PHP 8, so the shuffle keeps a fair random
-        // order inside the at-war and neutral partitions.
-        usort($targets, static fn (WarTarget $a, WarTarget $b): int => (int) $b->war <=> (int) $a->war);
+        // War partners always sort to the front of the scan/raid queue,
+        // AFK farm prey just behind them. usort is stable since PHP 8, so
+        // the shuffle keeps a fair random order inside the partitions.
+        usort($targets, static function (WarTarget $a, WarTarget $b): int {
+            return ((int) $b->war <=> (int) $a->war)
+                ?: ((int) $b->inactive <=> (int) $a->inactive);
+        });
 
         return $targets;
     }
@@ -1110,6 +1163,15 @@ final class WarPolicy
             && $personality->aggression >= (float) config('bots.war.hunt.min_aggression', 0.6);
         $huntCeiling = max(0.0, (float) config('bots.war.hunt.score_ceiling_factor', 0.6));
         $maxSystems = $baseSystems + ($hunting ? $huntExtra : 0);
+
+        // Farming layer (fork-original, best-effort, NOT documented
+        // upstream): AFK owners (same public last-login signal the galaxy
+        // grid shows) get tagged so the raid loop can prefer them and the
+        // scan can waive the score band's floor for them.
+        $farmEnabled = (bool) config('bots.war.farm.enabled', true);
+        $farmWaiveFloor = $farmEnabled && (bool) config('bots.war.farm.waive_score_floor', true);
+        $afkBefore = (int) Date::now()->timestamp
+            - max(1, (int) config('bots.war.farm.inactive_days', 7)) * 86400;
         $protectTopRank = (int) config('bots.war.protect.human_top_rank', 10);
         $humanMinScore = (float) config('bots.war.protect.human_min_score', 100000);
         [$bandMin, $bandMax] = config('bots.war.loot.score_band', [0.2, 2.5]);
@@ -1192,6 +1254,7 @@ final class WarPolicy
             $isBot = in_array($targetUserId, $botUserIds, true);
             $highscore = $highscores->get($targetUserId);
             $score = $highscore === null ? 0 : (int) $highscore->general;
+            $inactive = $farmEnabled && (int) $targetUser->time <= $afkBefore;
 
             // The leaderboard top end is off limits for humans; bots
             // keep fighting each other freely. The score floor keeps a
@@ -1218,7 +1281,12 @@ final class WarPolicy
                     continue;
                 }
             } elseif ($ourScore > 0) {
-                if ($score < (float) $bandMin * $ourScore || $score > (float) $bandMax * $ourScore) {
+                if ($score > (float) $bandMax * $ourScore) {
+                    continue;
+                }
+                // AFK accounts are farmable regardless of how small they
+                // score; active ones stay inside the score band.
+                if ($score < (float) $bandMin * $ourScore && !($farmWaiveFloor && $inactive)) {
                     continue;
                 }
             } elseif ($score > $unrankedMaxScore) {
@@ -1231,6 +1299,7 @@ final class WarPolicy
                 isBot: $isBot,
                 generalScore: $score,
                 war: isset($warPartners[$targetUserId]),
+                inactive: $inactive,
             );
         }
 
@@ -1259,9 +1328,10 @@ final class WarPolicy
     }
 
     /**
-     * Spy queue ordering: war partners stay at the front, the rest gets a
-     * greedy re-rank by target score times a fat random factor — bots
-     * probe the rich neighbours first, but never as a deterministic crawl.
+     * Spy queue ordering: war partners stay at the front, AFK farm prey
+     * right behind them, the rest gets a greedy re-rank by target score
+     * times a fat random factor — bots probe the rich neighbours first,
+     * but never as a deterministic crawl.
      *
      * @param array<int, WarTarget> $targets
      * @return array<int, WarTarget>
@@ -1273,11 +1343,13 @@ final class WarPolicy
             $weights[$index] = $target->generalScore * (mt_rand(50, 150) / 100);
         }
 
-        $keys = array_keys($targets);
-        usort($keys, static function (int $a, int $b) use ($targets, $weights): int {
-            $war = (int) $targets[$b]->war <=> (int) $targets[$a]->war;
+        $priority = static fn (WarTarget $target): int => ($target->war ? 2 : 0) + ($target->inactive ? 1 : 0);
 
-            return $war !== 0 ? $war : $weights[$b] <=> $weights[$a];
+        $keys = array_keys($targets);
+        usort($keys, static function (int $a, int $b) use ($targets, $weights, $priority): int {
+            $rank = $priority($targets[$b]) <=> $priority($targets[$a]);
+
+            return $rank !== 0 ? $rank : $weights[$b] <=> $weights[$a];
         });
 
         return array_map(static fn (int $index) => $targets[$index], $keys);

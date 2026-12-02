@@ -19,6 +19,11 @@ final readonly class WarTarget
         // Fork-original diplomacy: the owner is at war with us (state layer,
         // NOT documented upstream) — such targets are scanned and raided first.
         public bool $war = false,
+        // Fork-original farming layer (best-effort, NOT documented upstream):
+        // the owner has not logged in for `farm.inactive_days` — same
+        // inactivity signal the galaxy grid shows humans — so every fighting
+        // profile is keener on them and the score-band floor is waived.
+        public bool $inactive = false,
     ) {
     }
 }

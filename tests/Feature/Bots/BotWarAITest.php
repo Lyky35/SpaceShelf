@@ -154,7 +154,7 @@ class BotWarAITest extends IsolatedAccountTestCase
 
         $this->assertNotNull($position, 'No free position in the bot home system for a target planet.');
 
-        $foreignUser = User::factory()->create();
+        $foreignUser = User::factory()->create(['time' => (string) Date::now()->timestamp]);
         UserTech::factory()->create(['user_id' => $foreignUser->id]);
 
         $planet = Planet::factory()->create([
@@ -1134,7 +1134,7 @@ class BotWarAITest extends IsolatedAccountTestCase
 
         $this->assertNotNull($position, "No free position in system {$system} for a far target planet.");
 
-        $foreignUser = User::factory()->create();
+        $foreignUser = User::factory()->create(['time' => (string) Date::now()->timestamp]);
         UserTech::factory()->create(['user_id' => $foreignUser->id]);
 
         $planet = Planet::factory()->create([
@@ -1306,5 +1306,169 @@ class BotWarAITest extends IsolatedAccountTestCase
 
         $this->assertNotNull($mission, 'Expected the standard rich-target raid to launch.');
         $this->assertSame(2, (int) $mission->recycler, 'The launch planet only had two recyclers.');
+    }
+
+    /**
+     * Make an account look logged-out past the farm doctrine's 7-day
+     * inactivity signal (the same last-login column the galaxy grid shows).
+     */
+    private function makeInactive(int $userId): void
+    {
+        User::where('id', $userId)->update(['time' => (string) Date::now()->subDays(8)->timestamp]);
+    }
+
+    public function testFarmsInactiveTargetBelowTheScoreBand(): void
+    {
+        $this->forceRaidRoll();
+
+        $bot = $this->createBot('general');
+        $player = $this->reloadPlayer($bot);
+
+        // Below the score band's floor AND under the peacetime loot floor —
+        // only the farm waivers put this target in play at all.
+        [$target, $targetUserId] = $this->createForeignTarget($player);
+        $target->addResources(new Resources(8000, 0, 0, 0));
+        $this->makeInactive($targetUserId);
+
+        $this->setScore((int) $bot->user_id, 50000);
+        $this->setScore($targetUserId, 5000);
+        $this->createSpyIntel($player, $target, [
+            'metal' => 8000,
+            'crystal' => 0,
+            'deuterium' => 0,
+        ]);
+
+        $home = $this->homePlanet($player);
+        $home->addUnit('light_fighter', 200);
+        $home->addResources(new Resources(0, 0, 100000, 0));
+
+        $this->playOnce($bot);
+
+        $coords = $target->getPlanetCoordinates();
+        $mission = FleetMission::where('user_id', $bot->user_id)
+            ->where('mission_type', 1)
+            ->where('galaxy_to', $coords->galaxy)
+            ->where('system_to', $coords->system)
+            ->where('position_to', $coords->position)
+            ->first();
+
+        $this->assertNotNull($mission, 'AFK accounts are farm prey regardless of score band.');
+    }
+
+    public function testActiveTargetBelowTheScoreBandStaysUntouched(): void
+    {
+        $bot = $this->createBot('general');
+        $player = $this->reloadPlayer($bot);
+        $player->setResearchLevel('espionage_technology', 3);
+
+        [$target, $targetUserId] = $this->createForeignTarget($player);
+        $target->addResources(new Resources(8000, 0, 0, 0));
+
+        $this->setScore((int) $bot->user_id, 50000);
+        $this->setScore($targetUserId, 5000);
+
+        $home = $this->homePlanet($player);
+        $home->addUnit('espionage_probe', 2);
+        $home->addUnit('light_fighter', 200);
+
+        $this->playOnce($bot);
+
+        $coords = $target->getPlanetCoordinates();
+        $this->assertSame(
+            0,
+            FleetMission::where('user_id', $bot->user_id)
+                ->whereIn('mission_type', [1, 6])
+                ->where('galaxy_to', $coords->galaxy)
+                ->where('system_to', $coords->system)
+                ->where('position_to', $coords->position)
+                ->count(),
+            'Active accounts below the score band must not even be scouted.',
+        );
+    }
+
+    public function testMildProfileFarmsInactiveTarget(): void
+    {
+        config(['bots.war.farm.raid_chance' => 1.0]);
+
+        $bot = $this->createBot('collector');
+        $player = $this->reloadPlayer($bot);
+
+        [$target, $targetUserId] = $this->createForeignTarget($player);
+        $target->addResources(new Resources(150000, 90000, 0, 0));
+        $this->makeInactive($targetUserId);
+
+        $this->setScore((int) $bot->user_id, 50000);
+        $this->setScore($targetUserId, 50000);
+        $this->createSpyIntel($player, $target, [
+            'metal' => 150000,
+            'crystal' => 90000,
+            'deuterium' => 0,
+        ]);
+
+        $home = $this->homePlanet($player);
+        $home->addUnit('light_fighter', 200);
+        $home->addResources(new Resources(0, 0, 100000, 0));
+
+        $this->playOnce($bot);
+
+        $coords = $target->getPlanetCoordinates();
+        $mission = FleetMission::where('user_id', $bot->user_id)
+            ->where('mission_type', 1)
+            ->where('galaxy_to', $coords->galaxy)
+            ->where('system_to', $coords->system)
+            ->where('position_to', $coords->position)
+            ->first();
+
+        $this->assertNotNull($mission, 'Even mild profiles take a swipe at AFK accounts.');
+    }
+
+    public function testDefendedFarmTargetDrawsMissileSoftening(): void
+    {
+        $this->forceRaidRoll();
+        config()->set('bots.war.missiles.probability', 1.0);
+
+        $bot = $this->createBot('general');
+        $player = $this->reloadPlayer($bot);
+
+        // Loot under the peacetime floor but above the farm floor, behind
+        // a reported gun battery the strike fractions cannot crack: the
+        // farm doctrine answers with missiles, not with the navy.
+        [$target, $targetUserId] = $this->createForeignTarget($player);
+        $target->addResources(new Resources(5000, 0, 0, 0));
+        $this->makeInactive($targetUserId);
+
+        $this->setScore((int) $bot->user_id, 50000);
+        $this->setScore($targetUserId, 50000);
+        $this->createSpyIntel($player, $target, [
+            'metal' => 5000,
+            'crystal' => 0,
+            'deuterium' => 0,
+        ], [], ['light_laser' => 2000]);
+
+        $home = $this->homePlanet($player);
+        $this->setPlanetLevel($home, 'missile_silo', 4);
+        $player->setResearchLevel('impulse_drive', 5);
+        $home->addUnit('light_fighter', 200);
+        $home->addUnit('interplanetary_missile', 10);
+        $home->addResources(new Resources(0, 0, 5000000, 0));
+
+        $this->playOnce($bot);
+
+        $coords = $target->getPlanetCoordinates();
+
+        $this->assertSame(
+            0,
+            FleetMission::where('user_id', $bot->user_id)->where('mission_type', 1)->count(),
+            'The navy must not be thrown against the reported battery.',
+        );
+
+        $volley = FleetMission::where('user_id', $bot->user_id)
+            ->where('mission_type', 10)
+            ->where('galaxy_to', $coords->galaxy)
+            ->where('system_to', $coords->system)
+            ->where('position_to', $coords->position)
+            ->first();
+
+        $this->assertNotNull($volley, 'A defended AFK target must draw missile softening.');
     }
 }

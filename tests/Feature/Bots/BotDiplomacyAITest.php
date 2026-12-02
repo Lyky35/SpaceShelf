@@ -118,7 +118,7 @@ class BotDiplomacyAITest extends IsolatedAccountTestCase
 
         $this->assertNotNull($position, 'No free position in the bot home system for a target planet.');
 
-        $foreignUser = User::factory()->create();
+        $foreignUser = User::factory()->create(['time' => (string) Date::now()->timestamp]);
         UserTech::factory()->create(['user_id' => $foreignUser->id]);
 
         $planet = Planet::factory()->create([

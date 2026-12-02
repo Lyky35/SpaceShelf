@@ -269,6 +269,18 @@ direct query). Defense budget = `min(wealth×p_defense, expected raid value × k
 > (ACS join fleets likewise), so the raiders scoop the battlefield the
 > moment the fight resolves instead of rediscovering it from the combat
 > report on a later visit.
+> **Farming AFK accounts (2026-12-02, fork-original):** owners who have not
+> logged in for `farm.inactive_days` (the same public 7-day last-login
+> signal the galaxy grid shows) are tagged at scan time and preferred
+> second only to war partners in both queue orderings. The whole band of
+> personalities farms — mild profiles never attack active accounts, but an
+> extra `farm.raid_chance` dice covers AFK targets, the score band's floor
+> and the loot floor relax for them (`farm.min_loot`), the retarget
+> cooldown shortens to `farm.cooldown_hours`, and the 48 h avoid list is
+> waived (the farmer answers a defended base with eager missile softening,
+> `farm.missile_chance`, not with fear — the battle sim still gates every
+> fleet launch). Harvest repeats through the usual intel-refresh loop
+> until the reports stop showing loot worth a launch.
 - **Probe first**: send a light, cheap attack fleet (e.g. 1–2 destroyers or scouts)
   *or* rely on the fresh espionage report as the "probe"; if it returns a fleet-move
   (target recalled their fleet), the planet is a soft target.
