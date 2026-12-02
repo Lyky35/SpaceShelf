@@ -24,6 +24,11 @@ final readonly class WarTarget
         // inactivity signal the galaxy grid shows humans — so every fighting
         // profile is keener on them and the score-band floor is waived.
         public bool $inactive = false,
+        // Fork-original upward-scouting (best-effort, NOT documented
+        // upstream): the owner scores above the loot score band's ceiling
+        // but inside the interest cap — scouted anyway, raided only when
+        // the battle sim says we can break through, then farmed as loot.
+        public bool $upward = false,
     ) {
     }
 }

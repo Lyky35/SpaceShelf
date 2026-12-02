@@ -236,7 +236,11 @@ direct query). Defense budget = `min(wealth×p_defense, expected raid value × k
 > only admits targets scoring ≤ `hunt.score_ceiling_factor` × our own score —
 > the score band's floor is waived out there (bullying small fish is the
 > point); the intel gate plus battle sim still decide whether a far sighting
-> turns into a raid. Raid sims are
+> turns into a raid. Upward-scouting (2026-12-02, fork-original): neighbours
+> scoring above the raid band's ceiling stay on the scouting list up to
+> `upward.max_score_multiple` × own score — probe first, raid only where the
+> battle sim says the defense is breakable, then work the loot pig on the
+> fast farm-retarget clock (eager missile softening included). Raid sims are
 > intel-bound as described below: they fight the latest report (unit counts
 > misread by `attack.intel_drift` scaled by report age; score-eyeballed
 > defense guess when the report never reached the ships/defense tier) plus an
@@ -280,7 +284,8 @@ direct query). Defense budget = `min(wealth×p_defense, expected raid value × k
 > waived (the farmer answers a defended base with eager missile softening,
 > `farm.missile_chance`, not with fear — the battle sim still gates every
 > fleet launch). Harvest repeats through the usual intel-refresh loop
-> until the reports stop showing loot worth a launch.
+> until the reports stop showing loot worth a launch. The fast retarget
+> cooldown and eager softening likewise cover upward-scouted rich prey.
 - **Probe first**: send a light, cheap attack fleet (e.g. 1–2 destroyers or scouts)
   *or* rely on the fresh espionage report as the "probe"; if it returns a fleet-move
   (target recalled their fleet), the planet is a soft target.

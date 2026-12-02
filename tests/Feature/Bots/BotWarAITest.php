@@ -1471,4 +1471,150 @@ class BotWarAITest extends IsolatedAccountTestCase
 
         $this->assertNotNull($volley, 'A defended AFK target must draw missile softening.');
     }
+
+    public function testSpiesUpwardOnWealthierNeighbour(): void
+    {
+        $bot = $this->createBot('collector');
+        $player = $this->reloadPlayer($bot);
+        $player->setResearchLevel('espionage_technology', 3);
+        $this->setScore((int) $bot->user_id, 10000);
+
+        // 15x our score: far beyond the raid score band's ceiling, inside
+        // the upward-scouting interest cap — the rich neighbour gets a
+        // probe visit anyway; the battle sim decides what comes of it.
+        // Rank 42 pins the target outside the top-10 human protection
+        // pool: the factory observer's auto-rank follows shared-table
+        // state, which differs between sequential and parallel runs.
+        [$target, $targetUserId] = $this->createForeignTarget($player);
+        $this->setScore($targetUserId, 150000, 42);
+
+        $home = $this->homePlanet($player);
+        $home->addUnit('espionage_probe', 2);
+
+        $this->playOnce($bot);
+
+        $coords = $target->getPlanetCoordinates();
+        $mission = FleetMission::where('user_id', $bot->user_id)
+            ->where('mission_type', 6)
+            ->where('galaxy_to', $coords->galaxy)
+            ->where('system_to', $coords->system)
+            ->where('position_to', $coords->position)
+            ->first();
+
+        $this->assertNotNull($mission, 'Richer neighbours must be scouted even beyond the score band.');
+    }
+
+    public function testUpwardTargetBeyondTheInterestCapStaysUnscouted(): void
+    {
+        config(['bots.war.upward.max_score_multiple' => 10]);
+
+        $bot = $this->createBot('general');
+        $player = $this->reloadPlayer($bot);
+        $player->setResearchLevel('espionage_technology', 3);
+        $this->setScore((int) $bot->user_id, 10000);
+
+        // 15x own score, cap at 10x: beyond the cap even scouting is
+        // daydreaming. Rank 42 keeps the target out of the top-10
+        // protection pool so it is skipped for the cap, not protection.
+        [$target, $targetUserId] = $this->createForeignTarget($player);
+        $this->setScore($targetUserId, 150000, 42);
+
+        $home = $this->homePlanet($player);
+        $home->addUnit('espionage_probe', 2);
+
+        $this->playOnce($bot);
+
+        $coords = $target->getPlanetCoordinates();
+        $this->assertSame(
+            0,
+            FleetMission::where('user_id', $bot->user_id)
+                ->whereIn('mission_type', [1, 6])
+                ->where('galaxy_to', $coords->galaxy)
+                ->where('system_to', $coords->system)
+                ->where('position_to', $coords->position)
+                ->count(),
+            'Targets beyond the upward interest cap must stay unscouted.',
+        );
+    }
+
+    public function testBreakthroughRaidOnWealthierTarget(): void
+    {
+        $this->forceRaidRoll();
+
+        $bot = $this->createBot('general');
+        $player = $this->reloadPlayer($bot);
+
+        // Rich target 15x our score; the fresh report shows the guns are
+        // paper — the sim says breakable, so the wall goes up and the
+        // loot pig gets visited.
+        [$target, $targetUserId] = $this->createForeignTarget($player);
+        $target->addResources(new Resources(800000, 400000, 0, 0));
+
+        $this->setScore((int) $bot->user_id, 10000);
+        $this->setScore($targetUserId, 150000, 42);
+        $this->createSpyIntel($player, $target, [
+            'metal' => 800000,
+            'crystal' => 400000,
+            'deuterium' => 0,
+        ]);
+
+        $home = $this->homePlanet($player);
+        $home->addUnit('light_fighter', 200);
+        $home->addResources(new Resources(0, 0, 100000, 0));
+
+        $this->playOnce($bot);
+
+        $coords = $target->getPlanetCoordinates();
+        $mission = FleetMission::where('user_id', $bot->user_id)
+            ->where('mission_type', 1)
+            ->where('galaxy_to', $coords->galaxy)
+            ->where('system_to', $coords->system)
+            ->where('position_to', $coords->position)
+            ->first();
+
+        $this->assertNotNull($mission, 'A breakable rich target beyond the score band must be raided.');
+    }
+
+    public function testAttackFleetsNeverCarrySpyProbes(): void
+    {
+        $this->forceRaidRoll();
+
+        $bot = $this->createBot('general');
+        $player = $this->reloadPlayer($bot);
+
+        [$target, $targetUserId] = $this->createForeignTarget($player);
+        $target->addResources(new Resources(150000, 90000, 0, 0));
+
+        $this->setScore((int) $bot->user_id, 50000);
+        $this->setScore($targetUserId, 50000);
+        $this->createSpyIntel($player, $target, [
+            'metal' => 150000,
+            'crystal' => 90000,
+            'deuterium' => 0,
+        ]);
+
+        // A fat probe pen in the harbor: spy drones fly espionage
+        // missions only — attack waves stay combat ships plus the loot
+        // escorts (cargo/recycler), never scouts of any kind.
+        $home = $this->homePlanet($player);
+        $home->addUnit('light_fighter', 200);
+        $home->addUnit('espionage_probe', 6);
+        $home->addResources(new Resources(0, 0, 100000, 0));
+
+        $this->playOnce($bot);
+
+        $coords = $target->getPlanetCoordinates();
+        $missions = FleetMission::where('user_id', $bot->user_id)
+            ->whereIn('mission_type', [1, 2])
+            ->where('galaxy_to', $coords->galaxy)
+            ->where('system_to', $coords->system)
+            ->where('position_to', $coords->position)
+            ->get();
+
+        $this->assertGreaterThan(0, $missions->count(), 'Expected the rich-target raid to launch.');
+
+        foreach ($missions as $mission) {
+            $this->assertSame(0, (int) $mission->espionage_probe, 'Spy drones must never join an attack fleet.');
+        }
+    }
 }

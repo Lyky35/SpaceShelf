@@ -712,11 +712,12 @@ final class WarPolicy
             }
 
             // Being at war shortens the retarget cooldown against that
-            // specific enemy, and an AFK farm gets the same fast circle
-            // back — wars and farms mean hit them again, faster.
+            // specific enemy, and an AFK farm or an upward-scouted loot
+            // pig gets the same fast circle back — wars and farms mean
+            // hit them again, faster.
             $attackCooldown = $target->war
                 ? (int) config('bots.war.diplomacy.war_retarget_hours', 4) * 3600
-                : ($target->inactive && $farming
+                : (($target->inactive || $target->upward) && $farming
                     ? (int) config('bots.war.farm.cooldown_hours', 4) * 3600
                     : $cooldownSeconds);
 
@@ -885,11 +886,12 @@ final class WarPolicy
      * biggest fleet fraction would lose the battle sim — a defended loot
      * pin. A human does not shrug and log off; they drop an interplanetary
      * missile salvo on the guns keeping them out and try the raid again
-     * once the craters are in (loot survives an IGM hit). AFK farm targets
-     * get softening more eagerly than active ones (`farm.missile_chance`)
-     * and on the shorter farm retarget clock. Fires one volley at the
-     * first qualifying soft target, from the planet with the biggest
-     * interplanetary missile bank.
+     * once the craters are in (loot survives an IGM hit). AFK farms and
+     * upward-scouted rich targets get softening more eagerly than active
+     * in-band ones (`farm.missile_chance`) and on the shorter farm
+     * retarget clock. Fires one volley at the first qualifying soft
+     * target, from the planet with the biggest interplanetary missile
+     * bank.
      *
      * @param array<int, WarTarget> $softTargets
      */
@@ -910,7 +912,7 @@ final class WarPolicy
         $probability = (float) config('bots.war.missiles.probability', 0.35);
         $volleyCooldown = $cooldownSeconds;
         if (
-            $softTarget->inactive &&
+            ($softTarget->inactive || $softTarget->upward) &&
             (bool) config('bots.war.farm.enabled', true)
         ) {
             $probability = max($probability, (float) config('bots.war.farm.missile_chance', 0.6));
@@ -1134,11 +1136,13 @@ final class WarPolicy
         shuffle($targets);
 
         // War partners always sort to the front of the scan/raid queue,
-        // AFK farm prey just behind them. usort is stable since PHP 8, so
-        // the shuffle keeps a fair random order inside the partitions.
+        // AFK farm prey next, upward-scouted rich targets behind them.
+        // usort is stable since PHP 8, so the shuffle keeps a fair random
+        // order inside the partitions.
         usort($targets, static function (WarTarget $a, WarTarget $b): int {
             return ((int) $b->war <=> (int) $a->war)
-                ?: ((int) $b->inactive <=> (int) $a->inactive);
+                ?: ((int) $b->inactive <=> (int) $a->inactive)
+                ?: ((int) $b->upward <=> (int) $a->upward);
         });
 
         return $targets;
@@ -1172,6 +1176,13 @@ final class WarPolicy
         $farmWaiveFloor = $farmEnabled && (bool) config('bots.war.farm.waive_score_floor', true);
         $afkBefore = (int) Date::now()->timestamp
             - max(1, (int) config('bots.war.farm.inactive_days', 7)) * 86400;
+
+        // Upward-scouting layer (fork-original, best-effort, NOT
+        // documented upstream): neighbours above the loot band's ceiling
+        // stay interesting up to the interest cap — probe them, raid
+        // them when the sim says the wall is breakable.
+        $upwardEnabled = (bool) config('bots.war.upward.enabled', true);
+        $upwardMaxMultiple = (float) config('bots.war.upward.max_score_multiple', 25);
         $protectTopRank = (int) config('bots.war.protect.human_top_rank', 10);
         $humanMinScore = (float) config('bots.war.protect.human_min_score', 100000);
         [$bandMin, $bandMax] = config('bots.war.loot.score_band', [0.2, 2.5]);
@@ -1270,6 +1281,8 @@ final class WarPolicy
                 }
             }
 
+            $upward = false;
+
             if ($hunting && $candidate['distance'] > $baseSystems) {
                 // The hunt ring beyond normal scouting: only weak prey —
                 // this is the far-bully pass generals are proud of. The
@@ -1282,7 +1295,21 @@ final class WarPolicy
                 }
             } elseif ($ourScore > 0) {
                 if ($score > (float) $bandMax * $ourScore) {
-                    continue;
+                    // Above the peacetime ceiling: the upward-scouting
+                    // layer keeps richer neighbours under watch up to
+                    // the interest cap — they are probed, and the raid
+                    // loop only ever commits where the sim says the
+                    // defense is breakable. Beyond the cap even
+                    // scouting is daydreaming.
+                    if (
+                        !$upwardEnabled
+                        || $upwardMaxMultiple <= 0
+                        || (float) $score > $upwardMaxMultiple * $ourScore
+                    ) {
+                        continue;
+                    }
+
+                    $upward = true;
                 }
                 // AFK accounts are farmable regardless of how small they
                 // score; active ones stay inside the score band.
@@ -1300,6 +1327,7 @@ final class WarPolicy
                 generalScore: $score,
                 war: isset($warPartners[$targetUserId]),
                 inactive: $inactive,
+                upward: $upward,
             );
         }
 
@@ -1329,9 +1357,10 @@ final class WarPolicy
 
     /**
      * Spy queue ordering: war partners stay at the front, AFK farm prey
-     * right behind them, the rest gets a greedy re-rank by target score
-     * times a fat random factor — bots probe the rich neighbours first,
-     * but never as a deterministic crawl.
+     * right behind them, upward-scouted rich targets next, the rest gets
+     * a greedy re-rank by target score times a fat random factor — bots
+     * probe the rich neighbours first, but never as a deterministic
+     * rich-list crawl.
      *
      * @param array<int, WarTarget> $targets
      * @return array<int, WarTarget>
@@ -1343,7 +1372,8 @@ final class WarPolicy
             $weights[$index] = $target->generalScore * (mt_rand(50, 150) / 100);
         }
 
-        $priority = static fn (WarTarget $target): int => ($target->war ? 2 : 0) + ($target->inactive ? 1 : 0);
+        $priority = static fn (WarTarget $target): int =>
+            ($target->war ? 4 : 0) + ($target->inactive ? 2 : 0) + ($target->upward ? 1 : 0);
 
         $keys = array_keys($targets);
         usort($keys, static function (int $a, int $b) use ($targets, $weights, $priority): int {

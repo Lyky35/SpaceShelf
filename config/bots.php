@@ -298,6 +298,21 @@ return [
             'score_ceiling_factor' => 0.6,
         ],
 
+        // Upward-scouting (fork-original, best-effort, NOT documented
+        // upstream): bots also eye neighbours scoring ABOVE the loot score
+        // band's ceiling — the rich neighbour gets probed, and whenever
+        // the battle sim says the strike fleet can break through, it gets
+        // raided and then worked like a loot pig on the fast farm clock.
+        // The interest cap keeps obsession with unreachable whales down:
+        // beyond it even scouting is daydreaming.
+        'upward' => [
+            'enabled' => true,
+
+            // Scout and raid targets up to this multiple of our own
+            // general score (0 disables the layer's extra reach).
+            'max_score_multiple' => 25,
+        ],
+
         // Farming AFK accounts (fork-original, best-effort, NOT documented
         // upstream): players who have not logged in for `inactive_days`
         // (the same 7-day signal the galaxy grid shows humans, read from
@@ -325,8 +340,9 @@ return [
             // whale-poking.
             'waive_score_floor' => true,
 
-            // Retarget cooldown against AFK accounts (peacetime default
-            // is 12 h) — farmers circle back the same day.
+            // Retarget cooldown against AFK accounts and upward-scouted
+            // rich prey (peacetime default is 12 h) — loot pigs get
+            // circled back the same day.
             'cooldown_hours' => 4,
 
             // AFK targets bypass the 48 h avoid list: a farmer facing a
@@ -334,9 +350,10 @@ return [
             // The battle sim still gates every fleet launch.
             'ignore_avoid_list' => true,
 
-            // Softening a defended AFK target draws a missile salvo with
-            // this chance per visit (vs the standard 35 % for active
-            // targets) — personalities at missiles.min_aggression only.
+            // Softening a defended AFK account or upward-scouted rich
+            // target draws a missile salvo with this chance per visit
+            // (vs the standard 35 % for active in-band targets) —
+            // personalities at missiles.min_aggression only.
             'missile_chance' => 0.6,
 
             // Loot floor for AFK targets (vs loot.min_value): farm them
