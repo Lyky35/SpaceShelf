@@ -1097,4 +1097,214 @@ class BotWarAITest extends IsolatedAccountTestCase
 
         $this->assertNotNull($mission, 'The scan queue must eye the rich neighbour first.');
     }
+
+    /**
+     * Create a foreign player whose planet sits `systemOffset` systems
+     * beyond the bot's furthest same-galaxy colony — outside the normal
+     * scan ring but (at default hunt settings) inside the far-hunt ring.
+     *
+     * @return array{PlanetService, int} Target planet plus its owner's id.
+     */
+    private function createForeignTargetFar(PlayerService $bot, int $systemOffset): array
+    {
+        $home = $this->homePlanet($bot);
+        $coords = $home->getPlanetCoordinates();
+
+        $system = $coords->system;
+        foreach ($bot->planets->allPlanets() as $planet) {
+            $planetCoords = $planet->getPlanetCoordinates();
+            if ($planetCoords->galaxy === $coords->galaxy) {
+                $system = max($system, $planetCoords->system);
+            }
+        }
+        $system += $systemOffset;
+
+        $position = null;
+        for ($candidate = 1; $candidate <= 15; $candidate++) {
+            $occupied = Planet::where('galaxy', $coords->galaxy)
+                ->where('system', $system)
+                ->where('planet', $candidate)
+                ->exists();
+
+            if (!$occupied) {
+                $position = $candidate;
+                break;
+            }
+        }
+
+        $this->assertNotNull($position, "No free position in system {$system} for a far target planet.");
+
+        $foreignUser = User::factory()->create();
+        UserTech::factory()->create(['user_id' => $foreignUser->id]);
+
+        $planet = Planet::factory()->create([
+            'user_id' => $foreignUser->id,
+            'galaxy' => $coords->galaxy,
+            'system' => $system,
+            'planet' => $position,
+            'time_last_update' => (int) Date::now()->timestamp,
+        ]);
+
+        $target = resolve(PlanetServiceFactory::class)->makeForPlayer(
+            resolve(PlayerServiceFactory::class)->make($foreignUser->id),
+            $planet->id,
+        );
+
+        return [$target, $foreignUser->id];
+    }
+
+    public function testHunterScoutsWeakTargetBeyondTheScanRing(): void
+    {
+        $bot = $this->createBot('general');
+        $player = $this->reloadPlayer($bot);
+        $player->setResearchLevel('espionage_technology', 3);
+        $this->setScore((int) $bot->user_id, 50000);
+
+        // Weak enough that even the score band's floor would reject it —
+        // the hunt ring waives that floor: small fish are the whole point.
+        [$target, $targetUserId] = $this->createForeignTargetFar($player, 10);
+        $this->setScore($targetUserId, 5000);
+
+        $home = $this->homePlanet($player);
+        $home->addUnit('espionage_probe', 2);
+
+        $this->playOnce($bot);
+
+        $coords = $target->getPlanetCoordinates();
+        $mission = FleetMission::where('user_id', $bot->user_id)
+            ->where('mission_type', 6)
+            ->where('galaxy_to', $coords->galaxy)
+            ->where('system_to', $coords->system)
+            ->where('position_to', $coords->position)
+            ->first();
+
+        $this->assertNotNull($mission, 'A general must chase weak prey beyond the normal scan ring.');
+    }
+
+    public function testHunterIgnoresStrongTargetBeyondTheScanRing(): void
+    {
+        $bot = $this->createBot('general');
+        $player = $this->reloadPlayer($bot);
+        $player->setResearchLevel('espionage_technology', 3);
+        $this->setScore((int) $bot->user_id, 50000);
+
+        // Inside the normal score band, but above the hunt ceiling — the
+        // far ring only admits prey we can clearly outclass.
+        [$target, $targetUserId] = $this->createForeignTargetFar($player, 10);
+        $this->setScore($targetUserId, 40000);
+
+        $home = $this->homePlanet($player);
+        $home->addUnit('espionage_probe', 2);
+
+        $this->playOnce($bot);
+
+        $this->assertSame(
+            0,
+            FleetMission::where('user_id', $bot->user_id)->where('mission_type', 6)->count(),
+            'Far targets we cannot outclass must stay unscouted.',
+        );
+    }
+
+    public function testMildProfileNeverHuntsBeyondTheScanRing(): void
+    {
+        $bot = $this->createBot('collector');
+        $player = $this->reloadPlayer($bot);
+        $player->setResearchLevel('espionage_technology', 3);
+        $this->setScore((int) $bot->user_id, 50000);
+
+        [$target] = $this->createForeignTargetFar($player, 10);
+        $this->setScore((int) $target->getPlayer()?->getId(), 5000);
+
+        $home = $this->homePlanet($player);
+        $home->addUnit('espionage_probe', 2);
+
+        $this->playOnce($bot);
+
+        $coords = $target->getPlanetCoordinates();
+        $this->assertSame(
+            0,
+            FleetMission::where('user_id', $bot->user_id)
+                ->where('mission_type', 6)
+                ->where('galaxy_to', $coords->galaxy)
+                ->where('system_to', $coords->system)
+                ->where('position_to', $coords->position)
+                ->count(),
+            'Only aggressive personalities get the far-hunt ring.',
+        );
+    }
+
+    public function testRaidEscortsARecyclerForTheDebris(): void
+    {
+        $this->forceRaidRoll();
+
+        $bot = $this->createBot('general');
+        $player = $this->reloadPlayer($bot);
+
+        [$target, $targetUserId] = $this->createForeignTarget($player);
+        $target->addResources(new Resources(150000, 90000, 0, 0));
+
+        $this->setScore((int) $bot->user_id, 50000);
+        $this->setScore($targetUserId, 50000);
+        $this->createSpyIntel($player, $target, [
+            'metal' => 150000,
+            'crystal' => 90000,
+            'deuterium' => 0,
+        ]);
+
+        $home = $this->homePlanet($player);
+        $home->addUnit('light_fighter', 200);
+        $home->addUnit('recycler', 3);
+        $home->addResources(new Resources(0, 0, 100000, 0));
+
+        $this->playOnce($bot);
+
+        $coords = $target->getPlanetCoordinates();
+        $mission = FleetMission::where('user_id', $bot->user_id)
+            ->where('mission_type', 1)
+            ->where('galaxy_to', $coords->galaxy)
+            ->where('system_to', $coords->system)
+            ->where('position_to', $coords->position)
+            ->first();
+
+        $this->assertNotNull($mission, 'Expected the standard rich-target raid to launch.');
+        $this->assertSame(1, (int) $mission->recycler, 'The strike group escorts one recycler by default.');
+    }
+
+    public function testRecyclerEscortIsCappedByStock(): void
+    {
+        config(['bots.war.attack.recycler_escort_max' => 3]);
+        $this->forceRaidRoll();
+
+        $bot = $this->createBot('general');
+        $player = $this->reloadPlayer($bot);
+
+        [$target, $targetUserId] = $this->createForeignTarget($player);
+        $target->addResources(new Resources(150000, 90000, 0, 0));
+
+        $this->setScore((int) $bot->user_id, 50000);
+        $this->setScore($targetUserId, 50000);
+        $this->createSpyIntel($player, $target, [
+            'metal' => 150000,
+            'crystal' => 90000,
+            'deuterium' => 0,
+        ]);
+
+        $home = $this->homePlanet($player);
+        $home->addUnit('light_fighter', 200);
+        $home->addUnit('recycler', 2);
+        $home->addResources(new Resources(0, 0, 100000, 0));
+
+        $this->playOnce($bot);
+
+        $coords = $target->getPlanetCoordinates();
+        $mission = FleetMission::where('user_id', $bot->user_id)
+            ->where('mission_type', 1)
+            ->where('galaxy_to', $coords->galaxy)
+            ->where('system_to', $coords->system)
+            ->where('position_to', $coords->position)
+            ->first();
+
+        $this->assertNotNull($mission, 'Expected the standard rich-target raid to launch.');
+        $this->assertSame(2, (int) $mission->recycler, 'The launch planet only had two recyclers.');
+    }
 }

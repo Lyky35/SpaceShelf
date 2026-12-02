@@ -399,12 +399,13 @@ poll composite on `jobs`). Remaining CODE-level fixes, ranked by impact:
       per row per type, 8 passes every 5 min) with no withoutOverlapping
       (GenerateHighscoreRanks.php:27,117) — needs chunked bulk updates +
       overlap guard.
-- [ ] Bot WarPolicy::scanTargets: 2-3 N+1 queries per neighbour planet,
+- [x] Bot WarPolicy::scanTargets: 2-3 N+1 queries per neighbour planet,
       executed TWICE per heartbeat (WarPolicy.php:1075-1141);
       ColonisationTargetFinder probes up to 600 single-row planet SELECTs
       per attempt (ColonisationTargetFinder.php:47).
       (Shipped 2026-12-01: colonisation probing is now one query per
-      candidate system. scanTargets batching remains.)
+      candidate system; scanTargets batching + a per-heartbeat scan memo
+      landed with the far-hunt rework.)
 - [x] DarkMatterRegenerate (every 5 min) materialises all eligible users
       with no index on dark_matter_last_regen (DarkMatterService.php:212).
       (Shipped 2026-12-01: chunkById over eligible users; per-user

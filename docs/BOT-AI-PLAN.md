@@ -230,7 +230,13 @@ direct query). Defense budget = `min(wealth×p_defense, expected raid value × k
 > sizing (`spy.probe_choices` 1/2/3 for peek/ship-list/defense tiers, capped
 > by actual stock), fuzzy refresh deadlines (`intel_ttl_hours` ± `ttl_jitter`),
 > 10 % "forgot to scout" visits, scan radius 5 systems and a score-biased scan
-> order (rich neighbours first, war partners always ahead). Raid sims are
+> order (rich neighbours first, war partners always ahead). Far-hunt ring
+> (2026-12-01, fork-original): personalities at `hunt.min_aggression` (generals)
+> widen the scan by `hunt.extra_system_distance` systems, but that outer ring
+> only admits targets scoring ≤ `hunt.score_ceiling_factor` × our own score —
+> the score band's floor is waived out there (bullying small fish is the
+> point); the intel gate plus battle sim still decide whether a far sighting
+> turns into a raid. Raid sims are
 > intel-bound as described below: they fight the latest report (unit counts
 > misread by `attack.intel_drift` scaled by report age; score-eyeballed
 > defense guess when the report never reached the ships/defense tier) plus an
@@ -252,6 +258,17 @@ direct query). Defense budget = `min(wealth×p_defense, expected raid value × k
   battle engine as a free simulator — see below) − raid cost − retaliation risk`.
 
 ### 5. Probing attacks → massive attack
+
+> **Shipped shape (2026-11-30, `WarPolicy::raid()`):** the fraction ladder
+> (20/40/80 % of the strike fleet, first sample-averaged win chance ≥
+> `attack.success_chance` wins) replaces the fixed 1.3× sizing, war fleets
+> cruise at 10 % (flight time as camouflage), and there is no timed second
+> loot wave — large cargos ride in the attack wave itself. Debris escort
+> (2026-12-01, fork-original): the strike group also carries up to
+> `attack.recycler_escort_max` recyclers from the launch planet's stock
+> (ACS join fleets likewise), so the raiders scoop the battlefield the
+> moment the fight resolves instead of rediscovering it from the combat
+> report on a later visit.
 - **Probe first**: send a light, cheap attack fleet (e.g. 1–2 destroyers or scouts)
   *or* rely on the fresh espionage report as the "probe"; if it returns a fleet-move
   (target recalled their fleet), the planet is a soft target.

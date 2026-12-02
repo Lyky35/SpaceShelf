@@ -5,8 +5,8 @@ Companion to the TODO.md "Query performance audit" section. The index migration
 CODE fixes as independent work packages (WP) so they can be picked, ordered, or
 skipped individually.
 
-**Status (2026-12-01):** WP3 (all), WP4e, WP5d, WP5e and WP7 shipped in
-`d47f4aa6`..`6ca25e42`. WP1, WP2, WP4a-d, WP5a-c, WP6 open.
+**Status (2026-12-01):** WP3 (all), WP4e, WP5a, WP5d, WP5e and WP7 shipped in
+`d47f4aa6`..`6ca25e42` plus the far-hunt scan rework. WP1, WP2, WP4a-d, WP5b-c, WP6 open.
 
 Baseline facts that shape the designs:
 
@@ -71,7 +71,7 @@ Risk: low. Impact: medium-high (event box polls constantly).
 
 | # | Change | Save |
 |---|--------|------|
-| 5a | `WarPolicy::scanTargets` (:1051): `User::find` + `Highscore::value('general')` + second `value('general_rank')` per candidate, and scanTargets runs twice per heartbeat (spy + raid). One `User::whereIn(...)->with('roles')` + one `Highscore::whereIn('player_id')->get(['player_id','general','general_rank'])` per call; memoize the target list between `spy()` and `raid()`. | ~2-3 per neighbour × 2 → 2 total |
+| 5a | `WarPolicy::scanTargets` (:1051): `User::find` + `Highscore::value('general')` + second `value('general_rank')` per candidate, and scanTargets runs twice per heartbeat (spy + raid). One `User::whereIn(...)->with('roles')` + one `Highscore::whereIn('player_id')->get(['player_id','general','general_rank'])` per call; memoize the target list between `spy()` and `raid()`. **Shipped 2026-12-01** as part of the far-hunt scan rework (batched lookups in `collectTargets` + `scanMemo` per brain visit). | ~2-3 per neighbour × 2 → 2 total |
 | 5b | Per-target `hasActiveMission` / `recentlyAttacked` / `avoided` (+ its per-attack `parent_id` N+1) all key off the bot's own `fleet_missions` rows — preload the bot's unprocessed (+ recent processed-in-window) missions once per heartbeat and answer from coord-keyed maps. | 10-30 per heartbeat |
 | 5c | `latestIntel` per target ×2 — batch latest espionage report per candidate coordinate in one query. | ~2× targets |
 | 5d | `ColonisationTargetFinder` probes up to 600 single-row `exists()` — one `Planet::where(galaxy,system)->pluck('planet')` per candidate system (≤40 queries; the `(galaxy,system,planet,planet_type)` unique index prefix covers it). | 600 → ≤40 |

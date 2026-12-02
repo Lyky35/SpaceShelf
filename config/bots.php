@@ -179,7 +179,6 @@ return [
         'salvage_ttl_hours' => 6,
     ],
 
-
     // Crawlers boost mine production (each crawler adds 0.02%, effective only
     // up to the engine's cap of 8 crawlers per total mine level).
     'harvest' => [
@@ -277,6 +276,28 @@ return [
             'scan_score_bias' => true,
         ],
 
+        // Far-hunt layer (fork-original, best-effort, NOT documented
+        // upstream): aggressive personalities widen the scan ring beyond
+        // `spy.max_system_distance` to bully weak prey farther from home.
+        // Beyond the normal ring only targets clearly weaker than ourselves
+        // qualify — the loot score band's floor is waived there, small
+        // fish are the whole point — and the usual intel gate plus battle
+        // sim still decide whether the far sighting turns into a raid.
+        'hunt' => [
+            // Only personalities at or above this aggression hunt far.
+            // The general (0.9) always qualifies; discoverers (0.35)
+            // and collectors (0.3) never do, even at top jitter.
+            'min_aggression' => 0.6,
+
+            // Extra systems added to the scan ring for hunters.
+            'extra_system_distance' => 10,
+
+            // Far-ring targets must score at most this multiple of our own
+            // general score — "good win potential" as the scan sees it;
+            // the battle sim has the final say.
+            'score_ceiling_factor' => 0.6,
+        ],
+
         'loot' => [
             // Minimum resources + debris (from the latest own spy report)
             // worth launching an attack over.
@@ -324,10 +345,18 @@ return [
             // target per visit.
             'gamble_chance' => 0.08,
 
+            // Debris harvest escort (fork-original, best-effort, NOT
+            // documented upstream): raiders carry up to this many
+            // recyclers from the strike planet's stock so they scoop the
+            // battlefield the moment the fight resolves, instead of
+            // rediscovering it from the combat report on a later visit.
+            // 0 disables the escort; the stock of the launch planet caps
+            // it in practice.
+            'recycler_escort_max' => 1,
+
             // Minimum battle-simulation win probability before committing to
             // an attack (sample-averaged, see sim_samples).
             'success_chance' => 0.7,
-
 
             // PhpBattleEngine samples per sizing attempt; combat is RNG so a
             // single sim cannot be trusted. Five samples let the win chance

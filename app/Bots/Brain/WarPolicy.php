@@ -57,6 +57,15 @@ final class WarPolicy
     private const MISSION_TYPE_EXPEDITION = 15;
 
     /**
+     * Candidate scan memo for one brain visit: the spy loop and the raid
+     * loop share a single scan; each still shuffles and ranks the queue
+     * for itself.
+     *
+     * @var array<int, WarTarget>|null
+     */
+    private ?array $scanMemo = null;
+
+    /**
      * Strike-capable military ships, strongest machine first. The raid and
      * evacuation fleets are assembled from the harbor counts of these.
      *
@@ -90,6 +99,8 @@ final class WarPolicy
         if (!config('bots.war.enabled', true)) {
             return 0;
         }
+
+        $this->scanMemo = null;
 
         $actions = $this->saveFleets($snapshot);
         $actions += $this->garrisonAllies($snapshot);
@@ -461,7 +472,7 @@ final class WarPolicy
         $probeObject = ObjectService::getUnitObjectByMachineName('espionage_probe');
         $missions = 0;
 
-        $targets = $this->scanTargets($snapshot);
+        $targets = $this->scanTargets($snapshot, $personality);
         if (config('bots.war.spy.scan_score_bias', true)) {
             $targets = $this->prioritizeRichTargets($targets);
         }
@@ -573,6 +584,12 @@ final class WarPolicy
             }
 
             $fleet = $this->strikeFleet($from, 1.0);
+
+            // Same debris escort as solo raids; attached before the
+            // window math so the slow recycler is honestly accounted
+            // for in the union deadline check and the fuel bill below.
+            $this->attachRecycler($from, $fleet);
+
             $deadline = (int) $union->time_arrival + $unionService->getMaxDelayTime($union);
 
             // Fly the usual cruise speed when that still catches the union;
@@ -668,7 +685,7 @@ final class WarPolicy
         /** @var array<int, Coordinate> $softTargets */
         $softTargets = [];
 
-        foreach ($this->scanTargets($snapshot) as $target) {
+        foreach ($this->scanTargets($snapshot, $personality) as $target) {
             if ($missions >= $maxMissions || $simulatedTargets >= $maxSimTargets) {
                 break;
             }
@@ -763,6 +780,14 @@ final class WarPolicy
                 // hands to surviving transports (they barely fight, so the
                 // win chance we just verified holds with them aboard).
                 $this->attachCargo($from, $player, $units, $loot);
+
+                // Debris escort (fork-original, best-effort, NOT
+                // documented upstream): a recycler or two rides along so
+                // the raiders scoop the battlefield the moment the fight
+                // resolves. Like cargo, recyclers barely fight — the win
+                // chance we just verified holds with them aboard — and
+                // the fuel check below already bills them.
+                $this->attachRecycler($from, $units);
 
                 // The assembled fleet must be able to pay its own fuel from
                 // the strike planet's deuterium stock. Every bigger fraction
@@ -1044,13 +1069,47 @@ final class WarPolicy
     /**
      * Candidate foreign planets within range of our colonies, already
      * filtered by the protection rules: vacationers, top-ranked humans and
-     * players far outside our score band are never even scouted.
+     * players far outside our score band are never even scouted. The raw
+     * candidate set is scanned once per brain visit and memoized; each
+     * caller still gets its own shuffled, war-first ordering.
      *
      * @return array<int, WarTarget>
      */
-    private function scanTargets(BrainSnapshot $snapshot): array
+    private function scanTargets(BrainSnapshot $snapshot, Personality $personality): array
     {
-        $maxSystems = (int) config('bots.war.spy.max_system_distance', 3);
+        $targets = $this->scanMemo ?? $this->collectTargets($snapshot, $personality);
+        $this->scanMemo = $targets;
+
+        $targets = array_values($targets);
+        shuffle($targets);
+
+        // War partners always sort to the front of the scan/raid queue.
+        // usort is stable since PHP 8, so the shuffle keeps a fair random
+        // order inside the at-war and neutral partitions.
+        usort($targets, static fn (WarTarget $a, WarTarget $b): int => (int) $b->war <=> (int) $a->war);
+
+        return $targets;
+    }
+
+    /**
+     * Build the raw (unshuffled) candidate queue: every foreign planet in
+     * range of any owned planet, minus the protection filters. Aggressive
+     * personalities carry a wider hunt ring that only admits weak prey.
+     *
+     * @return array<int, WarTarget>
+     */
+    private function collectTargets(BrainSnapshot $snapshot, Personality $personality): array
+    {
+        $baseSystems = (int) config('bots.war.spy.max_system_distance', 3);
+
+        // Far-hunt layer (fork-original, best-effort, NOT documented
+        // upstream): generals project power beyond the normal scouting
+        // ring, but only against targets they can clearly outclass.
+        $huntExtra = max(0, (int) config('bots.war.hunt.extra_system_distance', 0));
+        $hunting = $huntExtra > 0
+            && $personality->aggression >= (float) config('bots.war.hunt.min_aggression', 0.6);
+        $huntCeiling = max(0.0, (float) config('bots.war.hunt.score_ceiling_factor', 0.6));
+        $maxSystems = $baseSystems + ($hunting ? $huntExtra : 0);
         $protectTopRank = (int) config('bots.war.protect.human_top_rank', 10);
         $humanMinScore = (float) config('bots.war.protect.human_min_score', 100000);
         [$bandMin, $bandMax] = config('bots.war.loot.score_band', [0.2, 2.5]);
@@ -1067,10 +1126,8 @@ final class WarPolicy
         $userId = $player->getId();
         $ourScore = (int) Highscore::where('player_id', $userId)->value('general');
 
-        /** @var array<string, WarTarget> $targets */
-        $targets = [];
-        /** @var array<int, User|null> $users */
-        $users = [];
+        /** @var array<string, array{row: Planet, distance: int}> $candidates */
+        $candidates = [];
 
         foreach ($snapshot->planets as $planet) {
             $home = $planet->getPlanetCoordinates();
@@ -1084,69 +1141,98 @@ final class WarPolicy
 
             foreach ($rows as $row) {
                 $key = $row->galaxy . ':' . $row->system . ':' . $row->planet;
-                if (isset($targets[$key])) {
-                    continue;
+                $distance = abs((int) $row->system - $home->system);
+
+                if (!isset($candidates[$key]) || $distance < $candidates[$key]['distance']) {
+                    $candidates[$key] = ['row' => $row, 'distance' => $distance];
                 }
-
-                $targetUserId = (int) $row->user_id;
-                if (!array_key_exists($targetUserId, $users)) {
-                    $users[$targetUserId] = User::find($targetUserId);
-                }
-                $targetUser = $users[$targetUserId];
-
-                // Never target administrators; they do not participate in the game.
-                if ($targetUser === null || $targetUser->vacation_mode || $targetUser->hasRole('admin')) {
-                    continue;
-                }
-
-                // Never target alliance mates — attacks on allies are barred
-                // outright (belt to the engine-side block added alongside).
-                if ($myAllianceId !== null && $targetUser->alliance_id === $myAllianceId) {
-                    continue;
-                }
-
-                $isBot = in_array($targetUserId, $botUserIds, true);
-                $score = (int) Highscore::where('player_id', $targetUserId)->value('general');
-
-                // The leaderboard top end is off limits for humans; bots
-                // keep fighting each other freely. The score floor keeps a
-                // small world (where everyone ranks top-N) raidable.
-                if (
-                    !$isBot &&
-                    $protectTopRank > 0 &&
-                    $score >= $humanMinScore
-                ) {
-                    $rank = (int) Highscore::where('player_id', $targetUserId)->value('general_rank');
-                    if ($rank > 0 && $rank <= $protectTopRank) {
-                        continue;
-                    }
-                }
-
-                if ($ourScore > 0) {
-                    if ($score < (float) $bandMin * $ourScore || $score > (float) $bandMax * $ourScore) {
-                        continue;
-                    }
-                } elseif ($score > $unrankedMaxScore) {
-                    continue;
-                }
-
-                $targets[$key] = new WarTarget(
-                    coordinate: new Coordinate((int) $row->galaxy, (int) $row->system, (int) $row->planet),
-                    userId: $targetUserId,
-                    isBot: $isBot,
-                    generalScore: $score,
-                    war: isset($warPartners[$targetUserId]),
-                );
             }
         }
 
-        $targets = array_values($targets);
-        shuffle($targets);
+        if ($candidates === []) {
+            return [];
+        }
 
-        // War partners always sort to the front of the scan/raid queue.
-        // usort is stable since PHP 8, so the shuffle keeps a fair random
-        // order inside the at-war and neutral partitions.
-        usort($targets, static fn (WarTarget $a, WarTarget $b): int => (int) $b->war <=> (int) $a->war);
+        // Batched profiles: the hunt ring multiplies candidates, so one
+        // users-and-roles lookup plus one leaderboard lookup replace two
+        // queries per candidate.
+        $candidateUserIds = array_values(array_unique(array_map(
+            static fn (array $candidate): int => (int) $candidate['row']->user_id,
+            $candidates,
+        )));
+
+        $users = User::whereIn('id', $candidateUserIds)
+            ->with('roles')
+            ->get()
+            ->keyBy('id');
+
+        $highscores = Highscore::whereIn('player_id', $candidateUserIds)
+            ->get(['player_id', 'general', 'general_rank'])
+            ->keyBy('player_id');
+
+        /** @var array<int, WarTarget> $targets */
+        $targets = [];
+
+        foreach ($candidates as $candidate) {
+            $row = $candidate['row'];
+            $targetUserId = (int) $row->user_id;
+            $targetUser = $users->get($targetUserId);
+
+            // Never target administrators; they do not participate in the game.
+            if ($targetUser === null || $targetUser->vacation_mode || $targetUser->hasRole('admin')) {
+                continue;
+            }
+
+            // Never target alliance mates — attacks on allies are barred
+            // outright (belt to the engine-side block added alongside).
+            if ($myAllianceId !== null && $targetUser->alliance_id === $myAllianceId) {
+                continue;
+            }
+
+            $isBot = in_array($targetUserId, $botUserIds, true);
+            $highscore = $highscores->get($targetUserId);
+            $score = $highscore === null ? 0 : (int) $highscore->general;
+
+            // The leaderboard top end is off limits for humans; bots
+            // keep fighting each other freely. The score floor keeps a
+            // small world (where everyone ranks top-N) raidable.
+            if (
+                !$isBot &&
+                $protectTopRank > 0 &&
+                $score >= $humanMinScore
+            ) {
+                $rank = $highscore === null ? 0 : (int) $highscore->general_rank;
+                if ($rank > 0 && $rank <= $protectTopRank) {
+                    continue;
+                }
+            }
+
+            if ($hunting && $candidate['distance'] > $baseSystems) {
+                // The hunt ring beyond normal scouting: only weak prey —
+                // this is the far-bully pass generals are proud of. The
+                // score band's floor is waived out here (small fish are
+                // the whole point); the intel gate plus the battle sim
+                // keep the "good win potential" promise when the raid
+                // actually launches.
+                if ($ourScore <= 0 || (float) $score > $huntCeiling * $ourScore) {
+                    continue;
+                }
+            } elseif ($ourScore > 0) {
+                if ($score < (float) $bandMin * $ourScore || $score > (float) $bandMax * $ourScore) {
+                    continue;
+                }
+            } elseif ($score > $unrankedMaxScore) {
+                continue;
+            }
+
+            $targets[] = new WarTarget(
+                coordinate: new Coordinate((int) $row->galaxy, (int) $row->system, (int) $row->planet),
+                userId: $targetUserId,
+                isBot: $isBot,
+                generalScore: $score,
+                war: isset($warPartners[$targetUserId]),
+            );
+        }
 
         return $targets;
     }
@@ -1195,6 +1281,32 @@ final class WarPolicy
         });
 
         return array_map(static fn (int $index) => $targets[$index], $keys);
+    }
+
+    /**
+     * Debris harvest escort (fork-original, best-effort, NOT documented
+     * upstream): carry up to the configured number of recyclers from the
+     * strike planet's stock so the attack fleet loots the debris field
+     * the battle engine writes, instead of waiting to rediscover it from
+     * the combat report on a later visit. The planet's actual stock caps
+     * the escort; 0 disables it.
+     */
+    private function attachRecycler(PlanetService $from, UnitCollection $units): void
+    {
+        $maxEscort = (int) config('bots.war.attack.recycler_escort_max', 0);
+        if ($maxEscort <= 0) {
+            return;
+        }
+
+        $stock = $from->getShipUnits()->getAmountByMachineName('recycler');
+        if ($stock <= 0) {
+            return;
+        }
+
+        $units->addUnit(
+            ObjectService::getUnitObjectByMachineName('recycler'),
+            min($stock, $maxEscort),
+        );
     }
 
     /**
