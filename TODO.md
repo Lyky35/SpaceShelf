@@ -360,6 +360,58 @@ Remaining polish lives in the smaller-items list below.
 - [ ] Headless arrival sweeper for idle accounts (fairness; open decision #6
       in the plan doc)
 
+## Bot war AI — potential issues (2026-12-06 review)
+
+Full review of the hunt/farm/upward targeting layers and every fleet-assembly
+path after the upward-scouting + recycler-escort work. The new layers audited
+**clean**: the per-heartbeat `scanMemo` lifecycle, spy-probe isolation (probes
+fly espionage only — every attack/ACS/garrison fleet routes through the
+combat-only `strikeFleet()` plus cargo/recycler escorts), NULL-`time` inactive
+semantics matching `PlayerService::isInactive()`, the cooldown / avoid-list /
+loot-floor gating in `raid()`, queue ordering (war > inactive > upward), and the
+config edge guards (`max_score_multiple <= 0`, `inactive_days` and
+`extra_system_distance` floors) all verified. Findings worth recording:
+
+- [ ] **Fleet-union (ACS) joins bypass target-quality gating.** The ACS-join path
+      (`WarPolicy.php` ~540–620) checks union expiry, strike size, arrival
+      deadline and fuel — but never calls `recentlyAttacked()` or `avoided()`,
+      runs no battle sim, and does not check for an existing active mission to the
+      coordinate. A bot will therefore join a union attack on (a) a coordinate it
+      recently solo-raided inside the cooldown window, and — the sharp case — (b)
+      a coordinate on its avoid-list (a defended base that recently burned its
+      fleet), defeating the fear response and potentially feeding fleets into a
+      base a solo raid would refuse. **Decision pending** (user stance: document
+      only for now): (a) add avoid-list + cooldown checks to ACS joins (minimal,
+      keeps unions human-like), (b) full raid gating incl. the sim (most
+      conservative — unions get rare as the bot second-guesses the leader), or
+      (c) leave as-is (humans join unions on faith, not sims).
+- [ ] **Missile-softening vs farm-cooldown gating inconsistency (minor).**
+      `missileVolley()` grants eager softening (higher probability + the short
+      farm retarget clock) to inactive/upward targets gated on `farm.enabled`
+      *alone*, while `raid()`'s farm-aware cooldown / avoid-waiver / loot-floor
+      need `farm.enabled && aggression >= farm.min_aggression`. Harmless under
+      defaults (missile gate 0.5 >= farm gate 0.2, so eager softening implies a
+      farming profile); only diverges if `farm.min_aggression` is ever raised
+      above `missiles.min_aggression`, yielding eager softening but a non-farming
+      raid (normal cooldown, no avoid waiver, full loot floor). Document; revisit
+      only if those knobs are re-tuned.
+
+### Reviewed and cleared — not bugs (don't re-investigate)
+
+- **Hidden-rank / highscore opt-out inconsistency.** `hide_from_highscore` is
+  display-only: `GenerateHighscoreRanks` still assigns ranks to opted-out
+  players (only Legor and, when disabled, admins get rank 0), and the bot reads
+  the true `general`/`general_rank` straight from the row, so top-10 protection
+  stays intact for hidden players. No inconsistency between what the bot sees and
+  the public leaderboard.
+- **Newbie shields.** The engine never blocks attacks on newbies (`isNewbie` is
+  GalaxyController-display only — no FleetMissionService gate). The loot score
+  band's floor stops bots farming *active* newbies; only AFK newbies or hunt-ring
+  weak prey are targeted — the latter is the intended "aggressive bots bully
+  weaker far targets" directive. Design choice, not a bug.
+- **ACS joins attach recyclers but not cargo.** Correct: battle debris is
+  collected by recyclers, and cargo is raid-loot transport only.
+
 ## Query performance audit (2026-12-01) — code fixes pending
 
 Index-only fixes shipped the same day: migration
