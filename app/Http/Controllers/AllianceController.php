@@ -1198,6 +1198,43 @@ class AllianceController extends OGameController
     }
 
     /**
+     * Alliance information fragment for the galaxy overlay window (SpaceShelf
+     * fork-original: opens in the in-game overlay like the diplomacy and
+     * missile-attack actions instead of a new browser tab). Same data as
+     * info(), but rendered without the standalone page wrapper.
+     *
+     * @param int $alliance_id
+     * @param AllianceService $allianceService
+     * @param HighscoreService $highscoreService
+     * @return View
+     */
+    public function infoOverlay(int $alliance_id, AllianceService $allianceService, HighscoreService $highscoreService, PlayerService $player): View
+    {
+        $alliance = $allianceService->getAllianceById($alliance_id);
+
+        if (!$alliance) {
+            abort(404, 'Alliance not found');
+        }
+
+        // Get member count
+        $memberCount = $allianceService->getAllianceMembers($alliance_id)->count();
+
+        // Get alliance rank in highscore (default to overall points - type 0)
+        $highscoreService->setHighscoreType(0);
+        $allianceRank = $highscoreService->getHighscoreAllianceRank($alliance_id);
+
+        // Check if user can apply
+        $canApply = $alliance->is_open && !$player->getUser()->alliance_id;
+
+        return view('ingame.alliance.info_overlay')->with([
+            'alliance' => $alliance,
+            'memberCount' => $memberCount,
+            'allianceRank' => $allianceRank > 0 ? $allianceRank : null,
+            'canApply' => $canApply,
+        ]);
+    }
+
+    /**
      * Send an alliance invitation to a player (POST /alliance/invite).
      *
      * @param Request $request

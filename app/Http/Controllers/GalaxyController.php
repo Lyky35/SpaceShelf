@@ -567,6 +567,11 @@ class GalaxyController extends OGameController
                     'highscoreTitle' => (string)$highscoreRank,
                     'infoPageLink' => route('alliance.index'),
                     'infoPageTitle' => __('t_ingame.galaxy.alliance_page'),
+                    // SpaceShelf: absolute overlay-window URL for the galaxy
+                    // tooltip's "Alliance Page" link — openOverlay's same-site
+                    // check only accepts absolute URLs, and the fragment route
+                    // renders it inside the in-game dialog instead of a new tab.
+                    'overlayInfoLink' => route('alliance.info.overlay', ['alliance_id' => $alliance->id]),
                     // Alliance class not implemented yet
                     'allianceClassName' => null,
                     'allianceClassCss' => null,

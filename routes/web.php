@@ -187,6 +187,10 @@ Route::middleware(['auth', 'banned', 'globalgame', 'locale', 'firstlogin'])->gro
     Route::get('/alliance', [AllianceController::class, 'index'])->name('alliance.index');
     Route::get('/alliance/apply/{alliance_id}', [AllianceController::class, 'showApplicationForm'])->name('alliance.application.form');
     Route::get('/alliance/info/{alliance_id}', [AllianceController::class, 'info'])->name('alliance.info');
+    // SpaceShelf: fragment variant of the alliance info page, opened in the
+    // galaxy overlay window (like diplomacy/missile-attack) instead of a new
+    // browser tab.
+    Route::get('/overlay/alliance/info/{alliance_id}', [AllianceController::class, 'infoOverlay'])->name('alliance.info.overlay');
     Route::get('/ajax/alliance/create', [AllianceController::class, 'ajaxCreate'])->name('alliance.ajax.create');
     Route::get('/ajax/alliance/overview', [AllianceController::class, 'ajaxOverview'])->name('alliance.ajax.overview');
     Route::get('/ajax/alliance/management', [AllianceController::class, 'ajaxManagement'])->name('alliance.ajax.management');

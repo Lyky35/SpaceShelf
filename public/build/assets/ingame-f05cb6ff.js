@@ -68233,7 +68233,13 @@ function getAllianceTooltip(galaxyContentObject) {
   if (player.isAllianceMember) {
     infoPageLink = `<li><a href="${alliance.infoPageLink}">${alliance.infoPageTitle}</a></li>`;
   } else {
-    infoPageLink = `<li><a href="/alliance/info/${player.allianceId}" target="_blank">${alliance.infoPageTitle}</a></li>`;
+    // SpaceShelf: open the alliance page in the in-game overlay window (same
+    // mechanism as the diplomacy/missile-attack overlays) instead of a new
+    // browser tab. The href must be the absolute overlay route — openOverlay
+    // only loads same-site URLs into a dialog — and the dialog title stays a
+    // fixed label because openOverlay dedups dialogs with a :contains() CSS
+    // selector that free-text alliance names could break.
+    infoPageLink = `<li><a class="overlay" data-overlay-modal="true" data-overlay-title="${alliance.infoPageTitle}" href="${alliance.overlayInfoLink}">${alliance.infoPageTitle}</a></li>`;
   }
 
   let applicationLink = "";
