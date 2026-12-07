@@ -9,6 +9,7 @@ use Illuminate\Console\Command;
 use Illuminate\Support\Collection;
 use OGame\Enums\HighscoreTypeEnum;
 use OGame\Models\AllianceHighscore;
+use OGame\Models\Bot;
 use OGame\Models\Highscore;
 use OGame\Models\User;
 use OGame\Services\SettingsService;
@@ -46,11 +47,20 @@ class GenerateHighscoreRanks extends Command
         // Clear alliance count cache
         Cache::forget('highscore-alliance-count');
 
+        // SpaceShelf: the player list cache key embeds the per-bot and
+        // per-user leaderboard opt-out counts (HighscoreService::
+        // getHighscorePlayers), so recompute them here and bust exactly the
+        // live keys — otherwise fresh ranks and movement indicators stay
+        // stale until the 5 minute TTL lapses.
+        $hiddenBotCount = Bot::where('hide_from_highscore', true)->count();
+        $hiddenUserCount = User::where('hide_from_highscore', true)->count();
+
         // Clear highscore list cache for all types and pages
         foreach (HighscoreTypeEnum::cases() as $type) {
             for ($page = 1; $page <= 100; $page++) {
-                Cache::forget(sprintf('highscores-%s-%d-0', $type->name, $page));
-                Cache::forget(sprintf('highscores-%s-%d-1', $type->name, $page));
+                foreach (['0', '1'] as $adminVisible) {
+                    Cache::forget(sprintf('highscores-%s-%d-%s-%d-%d', $type->name, $page, $adminVisible, $hiddenBotCount, $hiddenUserCount));
+                }
                 Cache::forget(sprintf('alliance-highscores-%s-%d', $type->name, $page));
             }
         }
@@ -67,6 +77,9 @@ class GenerateHighscoreRanks extends Command
             $legorHighscore = Highscore::where('player_id', $legor->id)->first();
             if ($legorHighscore) {
                 $legorHighscore->{$type->name.'_rank'} = 0;
+                // SpaceShelf: zero the movement baseline too, so a later
+                // re-listing starts fresh instead of showing a stale delta.
+                $legorHighscore->{'prev_'.$type->name.'_rank'} = 0;
                 $legorHighscore->save();
             }
         }
@@ -81,6 +94,8 @@ class GenerateHighscoreRanks extends Command
                 $adminHighscore = Highscore::where('player_id', $adminUser->id)->first();
                 if ($adminHighscore) {
                     $adminHighscore->{$type->name.'_rank'} = 0;
+                    // SpaceShelf: zero the movement baseline too (see above).
+                    $adminHighscore->{'prev_'.$type->name.'_rank'} = 0;
                     $adminHighscore->save();
                 }
             }
@@ -117,6 +132,10 @@ class GenerateHighscoreRanks extends Command
         $query->chunk(200, function ($highscores) use ($type, &$bar, &$rank) {
             /** @var Collection<int, Highscore> $highscores */
             foreach ($highscores as $highscore) {
+                // SpaceShelf: snapshot the rank from the previous run before
+                // overwriting it — the highscore list renders the delta
+                // (HighscoreService `movement`) as its up/down indicator.
+                $highscore->{'prev_'.$type->name.'_rank'} = $highscore->{$type->name.'_rank'};
                 $highscore->{$type->name.'_rank'} = $rank;
                 $highscore->save();
                 $bar->advance();

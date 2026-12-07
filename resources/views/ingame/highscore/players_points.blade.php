@@ -74,17 +74,22 @@
                     </td>
 
                     <td class="movement">
-                        @if (1 > 5)
+                        {{-- SpaceShelf: movement since the previous highscore update.
+                             Null = no baseline yet (first run after deploy or recently
+                             un-excluded player) -> empty cell; positive = climbed. --}}
+                        @if (($highscorePlayer['movement'] ?? null) === null)
+                            &nbsp;
+                        @elseif ($highscorePlayer['movement'] > 0)
                             <span class="undermark"><img src="/img/icons/1c7545144452ec3e38c9fba216c4f9.gif" alt="up">
-                                <span class="stats_counter">(11)</span>
+                                <span class="stats_counter">({{ $highscorePlayer['movement'] }})</span>
                             </span>
-                        @elseif (1 == 1)
-                            <img src="/img/icons/ea5bf2cc93e52e22e3c1b80c7f7563.gif" alt="stay">
-                        @else
+                        @elseif ($highscorePlayer['movement'] < 0)
                             <span class="overmark">
                                 <img src="/img/icons/7e6b4e65bec62ac2f10ea24ba76c51.gif" alt="down">
-                                <span class="stats_counter">(1)</span>
+                                <span class="stats_counter">({{ abs($highscorePlayer['movement']) }})</span>
                             </span>
+                        @else
+                            <img src="/img/icons/ea5bf2cc93e52e22e3c1b80c7f7563.gif" alt="stay">
                         @endif
 
                     </td>

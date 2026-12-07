@@ -25,11 +25,15 @@ use OGame\Console\Commands\Scheduler\ResetDebrisFields;
 |
 */
 
-Schedule::command(GenerateHighscores::class)->everyFiveMinutes();
-// Alliance highscores should run after player highscores since they depend on them
-Schedule::command(GenerateAllianceHighscores::class)->everyFiveMinutes();
-// Generates ranks for both player and alliance highscores
-Schedule::command(GenerateHighscoreRanks::class)->everyFiveMinutes();
+// SpaceShelf fork decision (best-effort, NOT documented upstream): the whole
+// highscore pipeline is a vanilla-style daily snapshot — scores, alliance
+// totals and ranks regenerate once a day at midnight, not every five minutes.
+// The movement indicator on the leaderboard (prev_*_rank snapshot) therefore
+// shows how far a player moved since the previous midnight. Order matters:
+// alliance totals depend on player scores, ranks depend on both.
+Schedule::command(GenerateHighscores::class)->dailyAt('00:00');
+Schedule::command(GenerateAllianceHighscores::class)->dailyAt('00:00');
+Schedule::command(GenerateHighscoreRanks::class)->dailyAt('00:00');
 
 // Daily snapshot of scores and ship stats for the overview timeline charts
 // One row per player per day, but refreshed every hour so today's graph

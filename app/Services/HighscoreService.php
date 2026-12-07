@@ -369,6 +369,16 @@ class HighscoreService
                     $score = $playerScore->{$this->highscoreType->name} ?? 0;
                     $score_formatted = AppUtil::formatNumber($score);
 
+                    // SpaceShelf fork-original (best-effort, NOT documented
+                    // upstream): movement since the previous rank update,
+                    // rendered as the up/down indicator next to the position.
+                    // Positive = climbed (rank number decreased). Null when
+                    // there is no baseline yet — first run after the
+                    // prev-rank columns landed, or the player was excluded
+                    // (rank 0) until recently.
+                    $prevRank = (int) ($playerScore->{'prev_'.$this->highscoreType->name.'_rank'} ?? 0);
+                    $movement = $prevRank > 0 ? $prevRank - (int) $playerScore->{$this->highscoreType->name.'_rank'} : null;
+
                     // Get player's alliance information if they're in one
                     $allianceTag = null;
                     $allianceId = null;
@@ -394,6 +404,7 @@ class HighscoreService
                         'points_formatted' => $score_formatted,
                         'planet_coords' => $mainPlanet->getPlanetCoordinates(),
                         'rank' => $playerScore->{$this->highscoreType->name.'_rank'},
+                        'movement' => $movement,
                         'is_admin' => $playerService->isAdmin(),
                         'alliance_tag' => $allianceTag,
                         'alliance_id' => $allianceId,

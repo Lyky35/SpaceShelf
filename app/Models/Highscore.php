@@ -22,6 +22,14 @@ use Illuminate\Support\Carbon;
  * @property int $economy_rank
  * @property int $research_rank
  * @property int $military_rank
+ * @property int|null $prev_general_rank
+ * @property int|null $prev_economy_rank
+ * @property int|null $prev_research_rank
+ * @property int|null $prev_military_rank
+ * @property int|null $prev_military_built_rank
+ * @property int|null $prev_military_destroyed_rank
+ * @property int|null $prev_military_lost_rank
+ * @property int|null $prev_honor_rank
  * @property-read User $player
  * @property Carbon|null $created_at
  * @property Carbon|null $updated_at
@@ -61,6 +69,14 @@ use Illuminate\Support\Carbon;
     'military_destroyed_rank',
     'military_lost_rank',
     'honor_rank',
+    'prev_general_rank',
+    'prev_economy_rank',
+    'prev_research_rank',
+    'prev_military_rank',
+    'prev_military_built_rank',
+    'prev_military_destroyed_rank',
+    'prev_military_lost_rank',
+    'prev_honor_rank',
 ])]
 class Highscore extends Model
 {
