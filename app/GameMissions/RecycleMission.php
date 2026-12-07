@@ -59,16 +59,13 @@ class RecycleMission extends GameMission
             }
         }
 
-        // Check if debris field exists (including "ghost" fields with 0 resources).
-        // In OGame, debris fields persist as invisible "ghost" fields after being fully harvested
-        // until the weekly reset (Monday 1:00 AM). This allows players to send recyclers to
-        // coordinates where a debris field existed, even if it currently has no resources.
-        $debrisField = app(DebrisFieldService::class);
-        $debrisFieldExists = $debrisField->loadForCoordinates($targetCoordinate);
-
-        if (!$debrisFieldExists) {
-            return new MissionPossibleStatus(false);
-        }
+        // Fork decision (best-effort, NOT documented upstream): harvesting is
+        // allowed even when no debris field currently exists at the target —
+        // e.g. ghost fields wiped by the weekly reset, or coordinates where a
+        // battle is expected to create debris while the fleet travels. On
+        // arrival the mission loads-or-creates the field, picks up whatever
+        // debris is there (possibly nothing) and returns, so no empty debris
+        // field rows are ever persisted by a failed pickup.
 
         // Note: Debris fields can be harvested regardless of whether the planet owner
         // is in vacation mode. Only the sending player's vacation mode status is checked.

@@ -122,14 +122,142 @@ class FleetDispatchRecycleTest extends FleetDispatchTestCase
     }
 
     /**
-     * Assert that check request to dispatch fleet to first planet position fails with recycler as it has no debris field.
+     * Assert that check request to dispatch fleet to first planet position succeeds with recycler
+     * even though no debris field exists there (fork rule: arrive, pick up whatever is present,
+     * return).
      */
-    public function testFleetCheckToFirstPlanetError(): void
+    public function testFleetCheckToFirstPlanetAllowedWithoutDebrisField(): void
     {
         $this->basicSetup();
         $unitCollection = new UnitCollection();
         $unitCollection->addUnit(ObjectService::getUnitObjectByMachineName('recycler'), 1);
-        $this->fleetCheckToFirstPlanetDebrisField($unitCollection, false);
+        $this->fleetCheckToFirstPlanetDebrisField($unitCollection, true);
+    }
+
+    /**
+     * Verify that recyclers can be sent to a location without any debris
+     * field: the fleet arrives, picks up nothing, no empty debris field row
+     * is persisted, and the fleet returns home intact.
+     */
+    public function testDispatchToLocationWithoutDebrisFieldReturnsEmptyHanded(): void
+    {
+        $this->basicSetup();
+
+        // DB-checked empty coordinate without a debris field at it.
+        $targetCoordinate = $this->getNearbyEmptyCoordinate();
+
+        $unitCollection = new UnitCollection();
+        $unitCollection->addUnit(ObjectService::getUnitObjectByMachineName('recycler'), 1);
+
+        $this->checkTargetFleet($targetCoordinate, $unitCollection, PlanetType::DebrisField, true);
+        $this->dispatchFleet($targetCoordinate, $unitCollection, new Resources(0, 0, 0, 0), PlanetType::DebrisField);
+
+        $fleetMissionService = resolve(FleetMissionService::class, ['player' => $this->planetService->getPlayer()]);
+        $fleetMission = $fleetMissionService->getActiveFleetMissionsForCurrentPlayer()->first();
+        if ($fleetMission === null) {
+            $this->fail('No active fleet mission found.');
+        }
+        $fleetMissionId = $fleetMission->id;
+
+        $fleetMissionDuration = $fleetMissionService->calculateFleetMissionDuration($this->planetService, $targetCoordinate, $unitCollection, resolve(RecycleMission::class));
+        $this->travel($fleetMissionDuration + 30)->seconds();
+
+        $this->playerSetAllMessagesRead();
+        $response = $this->get('/overview');
+        $response->assertStatus(200);
+
+        // Outbound mission processed: nothing to harvest and no debris row created.
+        $fleetMission = $fleetMissionService->getFleetMissionById($fleetMissionId, false);
+        if ($fleetMission === null) {
+            $this->fail('Fleet mission not found.');
+        }
+        $this->assertTrue($fleetMission->processed == 1, 'Fleet mission is not processed after fleet has arrived at destination.');
+
+        $debrisFieldService = resolve(DebrisFieldService::class);
+        $this->assertFalse(
+            $debrisFieldService->loadForCoordinates($targetCoordinate),
+            'A failed pickup must not persist an empty debris field row.'
+        );
+
+        // The empty return trip is launched and completes; recyclers come home.
+        $activeMissions = $fleetMissionService->getActiveFleetMissionsForCurrentPlayer();
+        $this->assertCount(1, $activeMissions, 'No return trip launched after fleet has arrived at destination.');
+        $returnMission = $activeMissions->first();
+        if ($returnMission === null) {
+            $this->fail('No return mission found.');
+        }
+        $this->assertTrue($returnMission->metal === 0.0, 'Empty return trip must carry no metal.');
+        $this->assertTrue($returnMission->crystal === 0.0, 'Empty return trip must carry no crystal.');
+        $this->assertTrue($returnMission->deuterium === 0.0, 'Empty return trip must carry no deuterium.');
+
+        $returnTripDuration = $returnMission->time_arrival - $returnMission->time_departure;
+        $this->travel($returnTripDuration + 1)->seconds();
+
+        $response = $this->get('/overview');
+        $response->assertStatus(200);
+
+        $this->assertCount(0, $fleetMissionService->getActiveFleetMissionsForCurrentPlayer(), 'Return trip is not processed after fleet has arrived back at origin planet.');
+        $response = $this->get('/shipyard');
+        $this->assertObjectLevelOnPage($response, 'recycler', 5, 'Recycler ships are not at 5 units after return trip.');
+    }
+
+    /**
+     * Verify that debris which appears at the target while the fleet travels
+     * (e.g. created by a battle en route) is picked up on arrival.
+     */
+    public function testDebrisAppearingDuringTravelIsHarvested(): void
+    {
+        $this->basicSetup();
+
+        $targetCoordinate = $this->getNearbyEmptyCoordinate();
+
+        $unitCollection = new UnitCollection();
+        $unitCollection->addUnit(ObjectService::getUnitObjectByMachineName('recycler'), 1);
+
+        // Dispatch succeeds even though no debris field exists at the target yet.
+        $this->dispatchFleet($targetCoordinate, $unitCollection, new Resources(0, 0, 0, 0), PlanetType::DebrisField);
+
+        // A battle during travel creates the debris field at the target.
+        $this->createdDebrisCoordinates[] = $targetCoordinate;
+        $debrisFieldService = resolve(DebrisFieldService::class);
+        $debrisFieldService->loadOrCreateForCoordinates($targetCoordinate);
+        $debrisFieldService->appendResources(new Resources(5000, 4000, 3000, 0));
+        $debrisFieldService->save();
+
+        $fleetMissionService = resolve(FleetMissionService::class, ['player' => $this->planetService->getPlayer()]);
+        $fleetMission = $fleetMissionService->getActiveFleetMissionsForCurrentPlayer()->first();
+        if ($fleetMission === null) {
+            $this->fail('No active fleet mission found.');
+        }
+        $fleetMissionId = $fleetMission->id;
+
+        $fleetMissionDuration = $fleetMissionService->calculateFleetMissionDuration($this->planetService, $targetCoordinate, $unitCollection, resolve(RecycleMission::class));
+        $this->travel($fleetMissionDuration + 30)->seconds();
+
+        $this->playerSetAllMessagesRead();
+        $response = $this->get('/overview');
+        $response->assertStatus(200);
+
+        $fleetMission = $fleetMissionService->getFleetMissionById($fleetMissionId, false);
+        if ($fleetMission === null) {
+            $this->fail('Fleet mission not found.');
+        }
+        $this->assertTrue($fleetMission->processed == 1, 'Fleet mission is not processed after fleet has arrived at destination.');
+
+        // The debris was picked up: the field is empty again and the return
+        // trip carries the loot.
+        $debrisFieldService->loadOrCreateForCoordinates($targetCoordinate);
+        $this->assertFalse($debrisFieldService->getResources()->any(), 'Debris field still has resources after recyclers have harvested it.');
+
+        $activeMissions = $fleetMissionService->getActiveFleetMissionsForCurrentPlayer();
+        $this->assertCount(1, $activeMissions, 'No return trip launched after fleet has arrived at destination.');
+        $returnMission = $activeMissions->first();
+        if ($returnMission === null) {
+            $this->fail('No return mission found.');
+        }
+        $this->assertTrue($returnMission->metal === 5000.0, 'Harvested metal is not on the return trip.');
+        $this->assertTrue($returnMission->crystal === 4000.0, 'Harvested crystal is not on the return trip.');
+        $this->assertTrue($returnMission->deuterium === 3000.0, 'Harvested deuterium is not on the return trip.');
     }
 
     /**
@@ -336,8 +464,8 @@ class FleetDispatchRecycleTest extends FleetDispatchTestCase
         $response->assertSee($this->missionName);
         $response->assertSee($this->missionName .  ' (R)');
         // Assert that we see both rows in the event list.
-        $response->assertSee('data-return-flight="false"', false);
-        $response->assertSee('data-return-flight="true"', false);
+        $response->assertSeeHtml('data-return-flight="false"');
+        $response->assertSeeHtml('data-return-flight="true"');
     }
 
     /**
