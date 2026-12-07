@@ -176,10 +176,32 @@ to keep it cheap:
 5. Assign ranks to members by score: sort by `(general, military)`,
    top third → rank 1, middle → rank 2, rest → rank 3.
 
+**Victimization founding** (fork-original addition, 2026-12-06; coexists with
+the shared-enemy path above — both run in one pass and share the claimed set):
+a bot hit by an arrived attack/ACS mission from a **stronger** account
+(attacker `general` strictly above the victim's) inside
+`victimization.attack_window_days` (7) seeks a defensive pact:
+
+1. Victims attacked by the **same** enemy band together; a group meeting the
+   ≥ 2 size and combined-score bars founds jointly (highest scorer leads).
+2. A victim left over (no qualifying group, or a group under the bars) founds
+   **alone** when `victimization.allow_solo` is on, provided its own score
+   clears the founding bar.
+3. The pact is marked `alliances.founding_path = 'victimization'` (migration
+   `2026_12_06_000000_add_founding_path_to_alliances_table`), which routes
+   its invitations and auto-accept (below).
+
 **Invites** (per founding group and later): bots invite other unallied
 bots/players **at war with the same enemy**, up to `max_invites = 12` pending
 invites per alliance, respecting the 16-member cap. Bot invitees auto-accept
 next heartbeat if their own war state still matches.
+
+Victimization pacts invite differently: alliance-less accounts that **never
+raided any member** (no past attack/ACS mission to a member planet), score
+within `[founder × invitee_score_floor_factor (0.5), founder]` ("similar or
+lower"), and are not at war with a member — strongest band first. Bot
+invitees auto-accept on the §7 join gate (score bar + war bar) instead of the
+shared-enemy check.
 
 **Joining by bots**: bot may also apply to another bot alliance via normal
 `applyToAlliance` (the §7 gates then apply symmetrically).

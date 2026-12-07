@@ -608,6 +608,36 @@ return [
         // alliance's suffix ("Nebula Command" / "Nebula Officers" /
         // "Nebula Recruits").
         'rank_titles' => ['Command', 'Officers', 'Recruits'],
+
+        // Victimization founding path (fork-original, best-effort — NOT
+        // documented upstream): a bot hit by a STRONGER attacker within the
+        // window seeks a defensive pact with weaker, non-raiding peers.
+        // Victims attacked by the same enemy may found jointly; a victim left
+        // over founds alone. Coexists with the shared-war-enemy path above —
+        // both run in one founding pass and share the claimed-bot set.
+        'victimization' => [
+            'enabled' => env('BOTS_ALLIANCE_VICTIMIZATION_ENABLED', true),
+
+            // How far back an arrived attack/ACS mission counts as "was
+            // attacked by a stronger bot/player".
+            'attack_window_days' => 7,
+
+            // The attacker must out-score the victim by at least this factor
+            // (1.0 = any strictly stronger attacker qualifies).
+            'attacker_stronger_factor' => 1.0,
+
+            // A lone victim (no qualifying shared-attacker group) may found
+            // its own alliance and then invite peers into it.
+            'allow_solo' => true,
+
+            // "Similar or lower score" invite band: an invitee must score at
+            // least this fraction of the founder's and at most the founder's.
+            'invitee_score_floor_factor' => 0.5,
+
+            // Score-band candidates the invite pass considers per alliance
+            // before the pending-invite and membership caps trim it further.
+            'invite_candidate_limit' => 50,
+        ],
     ],
 
     'economy' => [

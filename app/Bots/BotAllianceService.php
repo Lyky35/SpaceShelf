@@ -10,24 +10,43 @@ use OGame\Models\AllianceMember;
 use OGame\Models\AllianceRank;
 use OGame\Models\Bot;
 use OGame\Models\DiplomacyState;
+use OGame\Models\FleetMission;
 use OGame\Models\Highscore;
+use OGame\Models\Planet;
 use OGame\Models\User;
 use OGame\Services\AllianceService;
 use OGame\Services\DiplomacyService;
 
 /**
- * Founds alliances for bot groups that share a war enemy (fork-original,
- * best-effort — NOT a documented vanilla mechanic; see docs/DIPLOMACY-PLAN.md
- * step D-7).
+ * Founds alliances for bot groups (fork-original, best-effort — NOT a
+ * documented vanilla mechanic; see docs/DIPLOMACY-PLAN.md step D-7).
  *
- * One pass per scheduler cycle: every enabled, active, alliance-less bot
- * that is at war with the same enemy forms a group; groups large enough and
- * rich enough found an alliance led by their highest-scoring member, with a
- * themed identity (see AllianceNameGenerator) and a three-rank ladder that
- * members are sorted into by combined general + military score thirds.
+ * Two founding paths run in one pass per scheduler cycle and share the
+ * claimed-bot set:
+ *
+ * 1. Shared war enemy: every enabled, active, alliance-less bot that is at
+ *    war with the same enemy forms a group; groups large enough and rich
+ *    enough found an alliance led by their highest-scoring member.
+ * 2. Victimization: a bot hit by an arrived attack/ACS mission from a
+ *    STRONGER account inside the configured window seeks a defensive pact.
+ *    Victims attacked by the same enemy found jointly; a victim left over
+ *    (no qualifying group, or a group under the size/score bars) founds
+ *    alone when allow_solo is on. Victimization pacts recruit non-raiding
+ *    peers of similar or lower score instead of the enemy-of-enemy pipeline.
+ *
+ * Alliances are led by their highest-scoring member, with a themed identity
+ * (see AllianceNameGenerator) and a three-rank ladder that members are
+ * sorted into by combined general + military score thirds.
  */
 class BotAllianceService
 {
+    /** FleetMission types that count as a raid (mirrors WarPolicy). */
+    private const MISSION_TYPE_ATTACK = 1;
+    private const MISSION_TYPE_ACS_ATTACK = 2;
+
+    /** Value stored in alliances.founding_path for victimization pacts. */
+    public const FOUNDING_PATH_VICTIMIZATION = 'victimization';
+
     public function __construct(
         private BotRegistry $botRegistry,
         private AllianceService $allianceService,
@@ -69,7 +88,12 @@ class BotAllianceService
                     ->whereNull('inactive_since');
             })
             ->pluck('id')
+            ->map(fn (int|string $id): int => (int) $id)
             ->all();
+
+        // Bots claimed by an earlier group this cycle must not be founded
+        // into a second alliance. Shared across both founding paths below.
+        $claimed = [];
 
         if (count($unalliedBotIds) >= $minGroupSize) {
             // Group unallied bots by the enemy they are at war with (active wars
@@ -88,10 +112,6 @@ class BotAllianceService
                     }
                 }
             }
-
-            // Bots claimed by an earlier group this cycle must not be founded
-            // into a second alliance.
-            $claimed = [];
 
             foreach ($groups as $botIds) {
                 $candidates = [];
@@ -132,13 +152,24 @@ class BotAllianceService
             }
         }
 
+        // Victimization path: bots hit by a stronger attacker band together
+        // per attacker and found jointly; leftovers found solo when allowed.
+        if (config('bots.alliance.victimization.enabled', true)) {
+            $victimResult = $this->foundVictimAlliances($unalliedBotIds, $claimed, $minGroupSize, $minFoundScore);
+            $result['alliances'] += $victimResult['alliances'];
+            $result['members'] += $victimResult['members'];
+        }
+
         // Keep the invitation pipeline warm for every bot alliance, including
-        // ones founded in earlier cycles (D-8): targets are alliance-less
-        // accounts that share a war enemy with the alliance.
+        // ones founded in earlier cycles (D-8): war-path alliances recruit
+        // enemy-of-enemy accounts, victimization pacts recruit non-raiding
+        // peers of similar or lower score.
         $botAlliances = Alliance::query()->whereIn('founder_user_id', $botUserIds)->get();
         foreach ($botAlliances as $botAlliance) {
             try {
-                $result['invited'] += $this->inviteWarPartners($botAlliance);
+                $result['invited'] += $botAlliance->founding_path === self::FOUNDING_PATH_VICTIMIZATION
+                    ? $this->inviteVictimizationPeers($botAlliance)
+                    : $this->inviteWarPartners($botAlliance);
             } catch (Exception $e) {
                 Log::error('Bot alliance invite pass failed', [
                     'alliance_id' => $botAlliance->id,
@@ -229,6 +260,271 @@ class BotAllianceService
     }
 
     /**
+     * Victimization founding pass: alliance-less bots hit by an arrived
+     * attack/ACS mission from a STRONGER account inside the configured window
+     * band together per attacker and found jointly; victims left over (no
+     * qualifying group, or a group under the size/score bars) found alone
+     * when allow_solo is on. Mutates $claimed so no bot is founded into two
+     * alliances in one pass.
+     *
+     * @param array<int, int> $unalliedBotIds
+     * @param array<int, true> $claimed
+     * @return array{alliances: int, members: int}
+     */
+    private function foundVictimAlliances(array $unalliedBotIds, array &$claimed, int $minGroupSize, int $minFoundScore): array
+    {
+        $result = ['alliances' => 0, 'members' => 0];
+
+        $windowDays = max(1, (int) config('bots.alliance.victimization.attack_window_days', 7));
+        $strongerFactor = (float) config('bots.alliance.victimization.attacker_stronger_factor', 1.0);
+        $allowSolo = (bool) config('bots.alliance.victimization.allow_solo', true);
+        $since = now()->subDays($windowDays)->timestamp;
+
+        $planetOwner = Planet::query()
+            ->whereIn('user_id', $unalliedBotIds)
+            ->pluck('user_id', 'id');
+
+        if ($planetOwner->isEmpty()) {
+            return $result;
+        }
+
+        // Arrived attack/ACS missions aimed at the unallied bots' planets.
+        $rows = FleetMission::query()
+            ->whereIn('planet_id_to', $planetOwner->keys()->all())
+            ->whereIn('mission_type', [self::MISSION_TYPE_ATTACK, self::MISSION_TYPE_ACS_ATTACK])
+            ->where('time_arrival', '<=', now()->timestamp)
+            ->where('time_arrival', '>=', $since)
+            ->get(['user_id', 'planet_id_to']);
+
+        if ($rows->isEmpty()) {
+            return $result;
+        }
+
+        $scores = Highscore::query()
+            ->whereIn('player_id', $unalliedBotIds)
+            ->pluck('general', 'player_id');
+
+        // Deduped (victim => stronger attacker ids) pairs from the mission rows.
+        $pairs = [];
+        $attackerIds = [];
+        foreach ($rows as $row) {
+            $victimId = (int) $planetOwner[$row->planet_id_to];
+            $attackerId = (int) $row->user_id;
+
+            if ($attackerId === $victimId || isset($claimed[$victimId])) {
+                continue;
+            }
+
+            $pairs[$victimId][$attackerId] = true;
+            $attackerIds[$attackerId] = true;
+        }
+
+        if ($pairs === []) {
+            return $result;
+        }
+
+        $attackerScores = Highscore::query()
+            ->whereIn('player_id', array_keys($attackerIds))
+            ->pluck('general', 'player_id');
+
+        /** @var array<int, array<int, true>> $attackerVictims */
+        $attackerVictims = [];
+        /** @var array<int, true> $attackedVictims */
+        $attackedVictims = [];
+
+        foreach ($pairs as $victimId => $attackers) {
+            $victimScore = (int) ($scores[$victimId] ?? 0);
+
+            foreach (array_keys($attackers) as $attackerId) {
+                $attackerScore = (int) ($attackerScores[$attackerId] ?? 0);
+
+                // "Stronger" is strict: the attacker must out-score the victim
+                // by the configured factor (1.0 = any stronger attacker).
+                if ($attackerScore <= $victimScore * $strongerFactor) {
+                    continue;
+                }
+
+                $attackerVictims[$attackerId][$victimId] = true;
+                $attackedVictims[$victimId] = true;
+            }
+        }
+
+        // Largest shared-attacker groups first; a victim claimed by an earlier
+        // group drops out of the later ones.
+        uasort($attackerVictims, static fn (array $a, array $b): int => count($b) <=> count($a));
+
+        foreach ($attackerVictims as $victimIds) {
+            $candidates = [];
+            $combinedScore = 0;
+
+            foreach (array_keys($victimIds) as $victimId) {
+                if (isset($claimed[$victimId])) {
+                    continue;
+                }
+
+                // Fresh re-read: the bot may have joined an alliance through
+                // a player invite or an earlier group in this same pass.
+                $user = User::find($victimId);
+                if ($user === null || $user->alliance_id !== null) {
+                    continue;
+                }
+
+                $candidates[$victimId] = (int) ($scores[$victimId] ?? 0);
+                $combinedScore += $candidates[$victimId];
+            }
+
+            if (count($candidates) < $minGroupSize || $combinedScore < $minFoundScore) {
+                continue;
+            }
+
+            try {
+                $joined = $this->foundAlliance($candidates, self::FOUNDING_PATH_VICTIMIZATION);
+                $result['alliances']++;
+                $result['members'] += $joined;
+
+                foreach (array_keys($candidates) as $victimId) {
+                    $claimed[$victimId] = true;
+                }
+            } catch (Exception $e) {
+                Log::error('Bot victimization alliance founding failed', ['error' => $e->getMessage()]);
+            }
+        }
+
+        if (!$allowSolo) {
+            return $result;
+        }
+
+        // Leftover victims found alone — their own general score still has to
+        // clear the founding bar.
+        foreach ($unalliedBotIds as $botUserId) {
+            if (isset($claimed[$botUserId]) || !isset($attackedVictims[$botUserId])) {
+                continue;
+            }
+
+            $user = User::find($botUserId);
+            if ($user === null || $user->alliance_id !== null) {
+                continue;
+            }
+
+            $score = (int) ($scores[$botUserId] ?? 0);
+            if ($score < $minFoundScore) {
+                continue;
+            }
+
+            try {
+                $joined = $this->foundAlliance([$botUserId => $score], self::FOUNDING_PATH_VICTIMIZATION);
+                $result['alliances']++;
+                $result['members'] += $joined;
+                $claimed[$botUserId] = true;
+            } catch (Exception $e) {
+                Log::error('Bot solo victimization alliance founding failed', ['error' => $e->getMessage()]);
+            }
+        }
+
+        return $result;
+    }
+
+    /**
+     * Invite pool for a victimization pact: alliance-less accounts that never
+     * sent an attack/ACS mission to any member planet, score within the
+     * founder's band (floor factor .. founder score), and are not at war with
+     * any member. Strongest band first, capped at the pending-invite and
+     * membership limits like the war-partner pass.
+     *
+     * @param Alliance $alliance
+     * @return int invitations sent this pass
+     */
+    public function inviteVictimizationPeers(Alliance $alliance): int
+    {
+        $memberIds = AllianceMember::query()
+            ->where('alliance_id', $alliance->id)
+            ->pluck('user_id')
+            ->map(fn (int|string $id): int => (int) $id)
+            ->all();
+
+        if (count($memberIds) >= (int) config('bots.alliance.max_members', 16)) {
+            return 0;
+        }
+
+        $pendingInvites = AllianceInvitation::query()
+            ->where('alliance_id', $alliance->id)
+            ->where('status', AllianceInvitation::STATUS_PENDING)
+            ->count();
+
+        $slots = max(0, (int) config('bots.alliance.max_invites', 12) - $pendingInvites);
+        if ($slots === 0) {
+            return 0;
+        }
+
+        $founderScore = (int) Highscore::query()->where('player_id', $alliance->founder_user_id)->value('general');
+        $floorScore = (int) floor($founderScore * (float) config('bots.alliance.victimization.invitee_score_floor_factor', 0.5));
+
+        // Accounts that ever sent an attack/ACS mission to a member planet
+        // have raided the pact — out of the pool.
+        $memberPlanetIds = Planet::query()->whereIn('user_id', $memberIds)->pluck('id')->all();
+        $raiderIds = $memberPlanetIds === [] ? [] : FleetMission::query()
+            ->whereIn('planet_id_to', $memberPlanetIds)
+            ->whereIn('mission_type', [self::MISSION_TYPE_ATTACK, self::MISSION_TYPE_ACS_ATTACK])
+            ->distinct()
+            ->pluck('user_id')
+            ->map(fn (int|string $id): int => (int) $id)
+            ->all();
+
+        // Score-band peers, closest to the founder first.
+        $candidateIds = Highscore::query()
+            ->join('users', 'users.id', '=', 'highscores.player_id')
+            ->whereNull('users.alliance_id')
+            ->where('highscores.general', '>=', $floorScore)
+            ->where('highscores.general', '<=', $founderScore)
+            ->orderByDesc('highscores.general')
+            ->limit(max(1, (int) config('bots.alliance.victimization.invite_candidate_limit', 50)))
+            ->pluck('highscores.player_id')
+            ->map(fn (int|string $id): int => (int) $id)
+            ->all();
+
+        // Never re-invite anyone this alliance has already asked (any status).
+        $alreadyInvited = AllianceInvitation::query()
+            ->where('alliance_id', $alliance->id)
+            ->pluck('user_id')
+            ->map(fn (int|string $id): int => (int) $id)
+            ->all();
+
+        // Active war enemies of any member block the invite.
+        $memberEnemies = $this->diplomacyService->warPartnersOfUserIds($memberIds);
+
+        $invited = 0;
+        foreach ($candidateIds as $targetId) {
+            if ($invited >= $slots) {
+                break;
+            }
+            if (in_array($targetId, $alreadyInvited, true)
+                || in_array($targetId, $raiderIds, true)
+                || in_array($targetId, $memberEnemies, true)) {
+                continue;
+            }
+
+            $target = User::find($targetId);
+            if ($target === null || $target->alliance_id !== null) {
+                continue;
+            }
+
+            try {
+                $this->allianceService->inviteToAlliance(
+                    (int) $alliance->founder_user_id,
+                    (int) $alliance->id,
+                    (int) $targetId
+                );
+                $invited++;
+            } catch (Exception) {
+                // Cooldown, self-invite, race — skip this candidate.
+                continue;
+            }
+        }
+
+        return $invited;
+    }
+
+    /**
      * Per-heartbeat alliance duties for a bot (D-8): auto-accept pending
      * invitations from bot alliances as long as the shared war enemy still
      * holds, and review pending applications when the bot runs (or holds
@@ -247,9 +543,12 @@ class BotAllianceService
     }
 
     /**
-     * A bot invited by a bot alliance joins on its next heartbeat while the
-     * casus belli is still fresh (still at war with one of the alliance's
-     * enemies, and not itself at war with any member).
+     * A bot invited by a bot alliance joins on its next heartbeat: war-path
+     * alliances require the shared war enemy to still hold (still at war with
+     * one of the alliance's enemies, and not itself at war with any member),
+     * victimization pacts only require the join gate — score at or below the
+     * founder's and no war with any member. The raid check already ran when
+     * the invite was sent.
      */
     private function respondToBotAllianceInvitations(User $user): void
     {
@@ -264,7 +563,11 @@ class BotAllianceService
                 continue;
             }
 
-            if (!$this->sharesWarEnemyWith((int) $user->id, $alliance)) {
+            $joins = $alliance->founding_path === self::FOUNDING_PATH_VICTIMIZATION
+                ? $this->allianceService->botAllianceJoinGateReason($user, $alliance) === null
+                : $this->sharesWarEnemyWith((int) $user->id, $alliance);
+
+            if (!$joins) {
                 continue;
             }
 
@@ -352,16 +655,19 @@ class BotAllianceService
      * rest join sorted into the rank ladder by score thirds.
      *
      * @param array<int, int> $candidates Bot user id => general score
+     * @param string|null $foundingPath Marker stored in alliances.founding_path
+     *        (self::FOUNDING_PATH_VICTIMIZATION for victimization pacts, null
+     *        for the shared-war-enemy / legacy path).
      * @return int Number of members that joined (excluding the founder).
      * @throws Exception
      */
-    private function foundAlliance(array $candidates): int
+    private function foundAlliance(array $candidates, string|null $foundingPath = null): int
     {
         arsort($candidates);
         $founderId = (int) array_key_first($candidates);
 
         $draw = $this->nameGenerator->generate();
-        $alliance = $this->allianceService->createAlliance($founderId, $draw['tag'], $draw['name']);
+        $alliance = $this->allianceService->createAlliance($founderId, $draw['tag'], $draw['name'], $foundingPath);
 
         // Rank ladder (strongest first). The top rank deliberately carries
         // right_hand as well: passOnAlliance() in the retirement hand-off

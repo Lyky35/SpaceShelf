@@ -20,6 +20,7 @@ use Illuminate\Support\Carbon;
  * @property string $alliance_tag
  * @property string $alliance_name
  * @property int $founder_user_id
+ * @property string|null $founding_path
  * @property string|null $internal_text
  * @property string|null $external_text
  * @property string|null $application_text
@@ -44,6 +45,7 @@ use Illuminate\Support\Carbon;
  * @method static Builder|Alliance whereAllianceTag($value)
  * @method static Builder|Alliance whereAllianceName($value)
  * @method static Builder|Alliance whereFounderUserId($value)
+ * @method static Builder|Alliance whereFoundingPath($value)
  * @method static Builder|Alliance whereInternalText($value)
  * @method static Builder|Alliance whereExternalText($value)
  * @method static Builder|Alliance whereApplicationText($value)
@@ -60,6 +62,7 @@ use Illuminate\Support\Carbon;
     'alliance_tag',
     'alliance_name',
     'founder_user_id',
+    'founding_path',
     'internal_text',
     'external_text',
     'application_text',

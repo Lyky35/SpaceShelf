@@ -55,7 +55,7 @@ class AllianceService
      * @return Alliance
      * @throws Exception
      */
-    public function createAlliance(int $userId, string $tag, string $name): Alliance
+    public function createAlliance(int $userId, string $tag, string $name, string|null $foundingPath = null): Alliance
     {
         // Validate that user is not already in an alliance
         $user = User::findOrFail($userId);
@@ -91,11 +91,14 @@ class AllianceService
 
         DB::beginTransaction();
         try {
-            // Create the alliance
+            // Create the alliance. `founding_path` is a fork-original marker
+            // (BotAllianceService): NULL = shared-war-enemy/legacy, 'victimization'
+            // = defensive pact founded after a stronger attack.
             $alliance = Alliance::create([
                 'alliance_tag' => $tag,
                 'alliance_name' => $name,
                 'founder_user_id' => $userId,
+                'founding_path' => $foundingPath,
             ]);
 
             // Add founder as member (with no rank, founder has all permissions)
