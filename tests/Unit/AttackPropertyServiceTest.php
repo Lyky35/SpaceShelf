@@ -8,9 +8,10 @@ use Tests\UnitTestCase;
 /**
  * Unit tests for AttackPropertyService, covering the SpaceShelf balance tweaks
  * that let laser defense towers benefit from laser technology research
- * (+10% of base attack per research level) and cruisers/ion cannons benefit
- * from ion technology research (+1% of base attack per research level), both
- * on top of the weapon technology bonus.
+ * (+10% of base attack per research level), cruisers/ion cannons benefit from
+ * ion technology research and bombers/plasma turrets benefit from plasma
+ * technology research (+1% of base attack per research level each), all on
+ * top of the weapon technology bonus.
  */
 class AttackPropertyServiceTest extends UnitTestCase
 {
@@ -146,5 +147,74 @@ class AttackPropertyServiceTest extends UnitTestCase
         // Weapon technology bonus still applies to them as normal.
         $this->playerService->setResearchLevel('weapon_technology', 2, false);
         $this->assertEquals(120, $lightLaser->properties->attack->calculate($this->playerService)->totalValue);
+    }
+
+    public function testBomberAttackScalesWithPlasmaTechnology(): void
+    {
+        $this->createAndSetUserTechModel([]);
+        $bomber = ObjectService::getUnitObjectByMachineName('bomber');
+
+        $this->playerService->setResearchLevel('weapon_technology', 0, false);
+
+        // Base attack is 1000 at plasma technology level 0.
+        $this->playerService->setResearchLevel('plasma_technology', 0, false);
+        $this->assertEquals(1000, $bomber->properties->attack->calculate($this->playerService)->totalValue);
+
+        // Level 5: 1000 + intdiv(1000 * 5, 100) = 1050.
+        $this->playerService->setResearchLevel('plasma_technology', 5, false);
+        $this->assertEquals(1050, $bomber->properties->attack->calculate($this->playerService)->totalValue);
+
+        // Level 10: 1000 + 100 = 1100.
+        $this->playerService->setResearchLevel('plasma_technology', 10, false);
+        $this->assertEquals(1100, $bomber->properties->attack->calculate($this->playerService)->totalValue);
+    }
+
+    public function testPlasmaTurretAttackScalesWithPlasmaTechnology(): void
+    {
+        $this->createAndSetUserTechModel([]);
+        $plasmaTurret = ObjectService::getUnitObjectByMachineName('plasma_turret');
+
+        $this->playerService->setResearchLevel('weapon_technology', 0, false);
+
+        // Base attack is 3000 at plasma technology level 0.
+        $this->playerService->setResearchLevel('plasma_technology', 0, false);
+        $this->assertEquals(3000, $plasmaTurret->properties->attack->calculate($this->playerService)->totalValue);
+
+        // Level 6: 3000 + intdiv(3000 * 6, 100) = 3180.
+        $this->playerService->setResearchLevel('plasma_technology', 6, false);
+        $this->assertEquals(3180, $plasmaTurret->properties->attack->calculate($this->playerService)->totalValue);
+
+        // Level 10: 3000 + 300 = 3300.
+        $this->playerService->setResearchLevel('plasma_technology', 10, false);
+        $this->assertEquals(3300, $plasmaTurret->properties->attack->calculate($this->playerService)->totalValue);
+    }
+
+    public function testPlasmaTechnologyStacksWithWeaponTechnologyOnBombers(): void
+    {
+        $this->createAndSetUserTechModel([]);
+        $bomber = ObjectService::getUnitObjectByMachineName('bomber');
+
+        // Weapon tech gives 50%, plasma tech another 5% → +55% of base: 1000 + 550 = 1550.
+        $this->playerService->setResearchLevel('weapon_technology', 5, false);
+        $this->playerService->setResearchLevel('plasma_technology', 5, false);
+        $this->assertEquals(1550, $bomber->properties->attack->calculate($this->playerService)->totalValue);
+    }
+
+    public function testPlasmaTechnologyDoesNotAffectOtherUnits(): void
+    {
+        $this->createAndSetUserTechModel([]);
+        $cruiser = ObjectService::getUnitObjectByMachineName('cruiser');
+        $heavyLaser = ObjectService::getUnitObjectByMachineName('heavy_laser');
+
+        // Plasma technology must not change other units' attack.
+        $this->playerService->setResearchLevel('weapon_technology', 0, false);
+        $this->playerService->setResearchLevel('plasma_technology', 10, false);
+
+        $this->assertEquals(400, $cruiser->properties->attack->calculate($this->playerService)->totalValue);
+        $this->assertEquals(250, $heavyLaser->properties->attack->calculate($this->playerService)->totalValue);
+
+        // Weapon technology bonus still applies to them as normal.
+        $this->playerService->setResearchLevel('weapon_technology', 2, false);
+        $this->assertEquals(480, $cruiser->properties->attack->calculate($this->playerService)->totalValue);
     }
 }
