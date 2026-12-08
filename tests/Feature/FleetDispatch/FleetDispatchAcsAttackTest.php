@@ -311,6 +311,36 @@ class FleetDispatchAcsAttackTest extends FleetDispatchTestCase
     }
 
     /**
+     * Test that the fleet event list labels ACS union missions as "ACS Attack"
+     * instead of the generic "Attack" label.
+     */
+    public function testEventListShowsAcsAttackLabelForUnion(): void
+    {
+        $this->basicSetup();
+        $this->createTargetPlayer();
+
+        // Send attack fleet to target
+        $unitCollection = new UnitCollection();
+        $unitCollection->addUnit(ObjectService::getUnitObjectByMachineName('light_fighter'), 10);
+        $this->dispatchFleet($this->targetPlanet()->getPlanetCoordinates(), $unitCollection, new Resources(0, 0, 0, 0), PlanetType::Planet);
+
+        // Get the fleet mission and create a union
+        $fleetMissionService = resolve(FleetMissionService::class);
+        $mission = $fleetMissionService->getActiveFleetMissionsForCurrentPlayer()->first();
+        if ($mission === null) {
+            $this->fail('No active mission found.');
+        }
+        $this->post('/ajax/fleet/union/create', [
+            'fleetID' => $mission->id,
+            'groupname' => 'TestUnion',
+            '_token' => csrf_token(),
+        ])->assertStatus(200);
+
+        // The event list should render the localized ACS Attack label
+        $this->get('/ajax/fleet/eventlist/fetch')->assertOk()->assertSeeHtml(__('t_ingame.fleet.mission_acs_attack'));
+    }
+
+    /**
      * Test that invite message is sent when players are added to union.
      */
     public function testUnionInviteSendsMessage(): void

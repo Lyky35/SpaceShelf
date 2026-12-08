@@ -73,9 +73,10 @@ abstract class GameMission
     {
     }
 
-    public static function getName(): string
+    public static function getName(int|null $typeId = null): string
     {
-        return static::$name;
+        // ACS attack shares its mission class with the regular attack.
+        return $typeId === 2 ? __('t_ingame.fleet.mission_acs_attack') : __(static::$name);
     }
 
     public static function hasReturnMission(): bool

@@ -54,7 +54,7 @@ class FleetTimingController extends OGameController
             'users'             => $users,
             'allUsers'          => $allUsers,
             'missionTypeLabels' => collect(GameMissionFactory::getAllMissions())
-                ->mapWithKeys(fn ($mission, $id) => [$id => $mission::getName()]),
+                ->mapWithKeys(fn ($mission, $id) => [$id => $mission::getName($id)]),
             'filterUserId'      => $request->input('user_id'),
             'perPage'           => $perPage,
             'perPageOptions'    => self::PER_PAGE_OPTIONS,

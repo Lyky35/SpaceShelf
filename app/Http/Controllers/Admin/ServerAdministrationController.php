@@ -781,7 +781,7 @@ class ServerAdministrationController extends OGameController
         $planets = Planet::whereIn('id', $planetIds)->get()->keyBy('id');
 
         $missionTypeLabels = collect(GameMissionFactory::getAllMissions())
-            ->mapWithKeys(fn ($mission, $id) => [$id => $mission::getName()]);
+            ->mapWithKeys(fn ($mission, $id) => [$id => $mission::getName($id)]);
 
         $stuckMissionRows = [];
 
@@ -877,7 +877,7 @@ class ServerAdministrationController extends OGameController
             ->keyBy('id');
 
         $missionTypeLabels = collect(GameMissionFactory::getAllMissions())
-            ->mapWithKeys(fn ($mission, $id) => [$id => $mission::getName()]);
+            ->mapWithKeys(fn ($mission, $id) => [$id => $mission::getName($id)]);
 
         /** @var array<int, array<string, mixed>> $rows */
         $rows = [];

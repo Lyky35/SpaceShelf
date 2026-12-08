@@ -141,6 +141,18 @@ class RustBattleEngine extends BattleEngine
         }
         $defenderFleets = [];
         foreach ($result->defenderFleetResults as $fleetResult) {
+            // ACS fleets compute tech and character class from their own owner,
+            // they must not inherit the bonuses of the planet they garrison.
+            $defenderPlayer = null;
+            foreach ($this->defenders as $defenderFleet) {
+                if ($defenderFleet->ownerId === $fleetResult->ownerId && $defenderFleet->fleetMissionId === $fleetResult->fleetMissionId) {
+                    $defenderPlayer = $defenderFleet->player;
+                    break;
+                }
+            }
+            if ($defenderPlayer === null) {
+                throw new RuntimeException('Defending fleet owner not found.');
+            }
             $defenderUnits = new stdClass();
             foreach ($fleetResult->unitsStart->units as $unit) {
                 $rapidfire = new stdClass();

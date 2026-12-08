@@ -511,7 +511,7 @@ class FleetEventsController extends OGameController
             $summaryRow->id = $unionId; // Use union ID as the row ID
             $summaryRow->union_id = $unionId;
             $summaryRow->mission_type = 2;
-            $summaryRow->mission_label = 'Attack';
+            $summaryRow->mission_label = $fleetMissionService->missionTypeToLabel($summaryRow->mission_type);
             $summaryRow->mission_time_arrival = $union->time_arrival;
             $summaryRow->time_departure = $initiator->time_departure;
             $summaryRow->is_return_trip = false;

@@ -151,7 +151,7 @@ class CreateNewUser implements CreatesNewUsers
             try {
                 /** @var User $user */
                 $user = User::create([
-                    'lang' => 'en',
+                    'lang' => app()->getLocale(),
                     'username' => $this->generateUniqueName(),
                     'email' => $input['email'],
                     'password' => Hash::make($input['password']),

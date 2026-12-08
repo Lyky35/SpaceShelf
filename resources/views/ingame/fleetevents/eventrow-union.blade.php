@@ -14,7 +14,7 @@
     <td class="arrivalTime">{{ date('H:i:s', $fleet_event_row->mission_time_arrival) }} @lang('Clock')</td>
     <td class="missionFleet">
         <img src="/img/fleet/{{ $fleet_event_row->mission_type }}.gif" class="tooltip"
-             alt="" data-tooltip-title="@lang('Attack')"/>
+             alt="" data-tooltip-title="{{ $fleet_event_row->mission_label }}"/>
     </td>
 
     <td class="originFleet">{{ $fleet_event_row->union_fleet_count }} / {{ $fleet_event_row->union_max_fleets }}</td>

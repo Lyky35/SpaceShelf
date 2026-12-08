@@ -297,7 +297,7 @@ class PhalanxService
     {
         try {
             // Use GameMissionFactory for centralized mission definitions
-            return GameMissionFactory::getMissionById($mission_type, [])->getName();
+            return GameMissionFactory::getMissionById($mission_type, [])->getName($mission_type);
         } catch (RuntimeException $e) {
             return 'Unknown';
         }
