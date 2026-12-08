@@ -46,6 +46,7 @@ use Illuminate\Support\Carbon;
  * @property int $canceled
  * @property bool $retreat_after_defender_retreat
  * @property array|null $wreck_field_data
+ * @property array|null $speed_snapshot
  * @property Carbon|null $created_at
  * @property Carbon|null $updated_at
  * @property-read Planet|null $planetFrom
@@ -147,6 +148,7 @@ class FleetMission extends Model
     {
         return [
             'wreck_field_data' => 'array',
+            'speed_snapshot' => 'array',
             'retreat_after_defender_retreat' => 'boolean',
         ];
     }

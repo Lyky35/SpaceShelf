@@ -7,6 +7,7 @@ use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Date;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
+use OGame\Enums\AllianceClass;
 use OGame\Factories\PlanetServiceFactory;
 use OGame\Factories\PlayerServiceFactory;
 use OGame\GameObjects\Models\Abstracts\GameObject;
@@ -1343,9 +1344,28 @@ class PlanetService
      * @throws Exception
      * @throws Throwable
      */
-    public function update(): void
+    public function applyAllianceClass(AllianceClass|null $class, int $at): void
     {
-        DB::transaction(function () {
+        $this->planet->alliance_class = $class?->value;
+        $this->productionTime = $at;
+        try {
+            $this->updateResourceProductionStats(false);
+            $this->updateResourceStorageStats(false);
+            $this->save();
+        } finally {
+            $this->productionTime = null;
+        }
+    }
+
+    public function getAllianceClass(): AllianceClass|null
+    {
+        $value = $this->planet->alliance_class;
+        return $value ? AllianceClass::from((int) $value) : null;
+    }
+
+    public function update(int|null $until = null): void
+    {
+        DB::transaction(function () use ($until) {
             // Attempt to acquire a lock on the row for this planet. This is to prevent
             // race conditions when multiple requests are updating the same planet and
             // potentially doing double insertions or overwriting each other's changes.
@@ -1356,21 +1376,22 @@ class PlanetService
             if ($planet) {
                 // Refresh the planet object to ensure we have the latest data after retrieving the lock above.
                 $this->reloadPlanet();
+                $until ??= (int) Date::now()->timestamp;
 
                 // ------
                 // 1. Update building queue (handles segmented resource calculation)
                 // ------
-                $this->updateBuildingQueue(false);
+                $this->updateBuildingQueue(false, $until);
 
                 // ------
                 // 2. Update remaining resources after all buildings processed
                 // ------
-                $this->updateResources(false);
+                $this->updateResourcesUntil($until, false);
 
                 // ------
                 // 3. Update unit queue
                 // ------
-                $this->updateUnitQueue(false);
+                $this->updateUnitQueue(false, $until);
 
                 // ------
                 // 4. Update resource production / consumption
@@ -1727,7 +1748,7 @@ class PlanetService
      *
      * @throws Exception
      */
-    public function updateBuildingQueue(bool $save_planet = true): void
+    public function updateBuildingQueue(bool $save_planet = true, int|null $until = null): void
     {
         // Skip building queue processing if player is in vacation mode
         $player = $this->getPlayer();
@@ -1747,6 +1768,9 @@ class PlanetService
             $processed_any = false;
 
             foreach ($build_queue as $item) {
+                if ($until !== null && $item->time_end > $until) {
+                    break;
+                }
                 // Calculate resources up to building completion with current production rates
                 $this->updateResourcesUntil($item->time_end, false);
 
@@ -1840,7 +1864,7 @@ class PlanetService
      *   the save planet itself to prevent on unnecessary multiple updates.
      * @throws Exception
      */
-    public function updateUnitQueue(bool $save_planet = true): void
+    public function updateUnitQueue(bool $save_planet = true, int|null $until = null): void
     {
         // Skip unit queue processing if player is in vacation mode
         $player = $this->getPlayer();
@@ -1858,12 +1882,12 @@ class PlanetService
         // Awarding units updates the planet while the queue record tracks progress;
         // committing them atomically prevents duplicated or lost units if the
         // processing fails midway through the queue.
-        DB::transaction(function () use ($unit_queue, $save_planet): void {
+        DB::transaction(function () use ($unit_queue, $save_planet, $until): void {
             foreach ($unit_queue as $item) {
                 // Get object information.
                 $object = ObjectService::getUnitObjectById($item->object_id);
 
-                $now = (int)Date::now()->timestamp;
+                $now = $until ?? (int)Date::now()->timestamp;
 
                 // If time_end has fully elapsed, award all remaining units at once.
                 // This handles cases where time was reduced (e.g. via DM halving/complete).
@@ -2835,7 +2859,8 @@ class PlanetService
         $storage_crystal = eval($building->storage->crystal);
         $storage_deuterium = eval($building->storage->deuterium);
 
-        return new Resources($storage_metal, $storage_crystal, $storage_deuterium, 0);
+        $bonus = $this->getAllianceClass() === AllianceClass::TRADER ? 1.1 : 1.0;
+        return new Resources(floor($storage_metal * $bonus), floor($storage_crystal * $bonus), floor($storage_deuterium * $bonus), 0);
     }
 
     /**

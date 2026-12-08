@@ -937,4 +937,14 @@
         </script>
     </div>
     @endif
+    <div id="alliance-system-result" class="contentbox" hidden style="padding:12px;max-width:100%;overflow:auto;" aria-live="polite"></div>
+    <script>
+    window.allianceSystemConfig = {
+        url: @json(route('alliance-class.system')),
+        token: @json(csrf_token()),
+        planetId: {{ $current_planet_id }},
+        text: @json(trans('alliance_class'))
+    };
+    </script>
+    <script src="{{ asset('js/alliance-system.js') }}?v=1"></script>
 @endsection

@@ -446,6 +446,11 @@ class FleetController extends OGameController
                 || app(AllianceService::class)->arePlayersInSameAlliance($currentPlayer->getId(), $targetOwnerPlayer->getId());
         }
 
+        $allianceFactor = $fleetMissionService->allianceFlightFactor($currentPlanet, $targetCoordinates, null, $planetType);
+        foreach ($shipsData as &$shipData) {
+            $shipData['speed'] *= $allianceFactor;
+        }
+        unset($shipData);
         return response()->json([
             'shipsData' => $shipsData,
             'status' => $status,

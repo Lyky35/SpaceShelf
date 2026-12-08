@@ -14,6 +14,7 @@ use OGame\Models\FleetMission;
 use OGame\Models\Highscore;
 use OGame\Models\Planet;
 use OGame\Models\User;
+use OGame\Services\AllianceClassService;
 use OGame\Services\AllianceService;
 use OGame\Services\DiplomacyService;
 
@@ -722,7 +723,7 @@ class BotAllianceService
             $user = User::find($botUserId);
             if ($user !== null) {
                 $user->alliance_id = $alliance->id;
-                $user->save();
+                app(AllianceClassService::class)->saveMembership($user);
             }
         }
 

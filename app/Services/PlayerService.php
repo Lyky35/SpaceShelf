@@ -8,7 +8,9 @@ use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Date;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
+use OGame\Enums\AllianceClass;
 use OGame\GameObjects\Models\Calculations\CalculationType;
+use OGame\Models\Alliance;
 use OGame\Models\BuildingQueue;
 use OGame\Models\FleetMission;
 use OGame\Models\Highscore;
@@ -986,6 +988,11 @@ class PlayerService
      */
     public function delete(): void
     {
+        // Before the founder foreign key deletes the alliance, settle the
+        // still-living members so no stale production snapshots are retained.
+        foreach (Alliance::where('founder_user_id', $this->getId())->whereNotNull('alliance_class')->pluck('id') as $allianceId) {
+            app(AllianceService::class)->disbandAlliance($allianceId, $this->getId());
+        }
         // Include destroyed planets still awaiting purge so related rows are cleaned up.
         $planetIds = Planet::where('user_id', $this->getId())->pluck('id');
 
@@ -1084,9 +1091,17 @@ class PlayerService
      *
      * @return int
      */
+    public function getEffectiveCombatLevel(string $technology): int
+    {
+        $personal = app(CharacterClassService::class)->getAdditionalCombatResearchLevels($this->getUser());
+        $alliance = app(AllianceClassService::class)->is($this->getUser(), AllianceClass::WARRIOR) ? 1 : 0;
+        return $this->getResearchLevel($technology) + $personal + $alliance;
+    }
+
     public function getEffectiveEspionageLevel(): int
     {
         $level = $this->getResearchLevel('espionage_technology');
+        $level += app(AllianceClassService::class)->is($this->getUser(), AllianceClass::WARRIOR) ? 1 : 0;
 
         // Add Technocrat officer bonus (+2 espionage levels)
         if ($this->hasTechnocrat()) {

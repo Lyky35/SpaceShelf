@@ -4,10 +4,12 @@ namespace OGame\Factories;
 
 use Cache;
 use Illuminate\Support\Facades\Date;
+use OGame\Enums\AllianceClass;
 use OGame\GameConstants\UniverseConstants;
 use OGame\Models\Enums\PlanetType;
 use OGame\Models\Planet;
 use OGame\Models\Planet\Coordinate;
+use OGame\Services\AllianceClassService;
 use OGame\Services\CharacterClassService;
 use OGame\Services\PlanetService;
 use OGame\Services\PlayerService;
@@ -510,6 +512,7 @@ class PlanetServiceFactory
         $planet->destroyed = 0;
         $planet->field_current = 0;
         $planet->planet_type = $planet_type->value;
+        $planet->alliance_class = app(AllianceClassService::class)->forUser($player->getUser())?->value;
         $planet->time_last_update = (int)Date::now()->timestamp;
 
         if ($planet_type === PlanetType::Moon) {
@@ -615,6 +618,9 @@ class PlanetServiceFactory
             }
         }
 
+        if (!$is_first_planet && $player && app(AllianceClassService::class)->is($player->getUser(), AllianceClass::RESEARCHER)) {
+            $planetSizeMultiplier += 0.05;
+        }
         $planet->field_max = (int)($base_fields * $planetSizeMultiplier);
         $planet->diameter = (int) (36.14 * $planet->field_max + 5697.23);
 

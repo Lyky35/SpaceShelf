@@ -21,7 +21,7 @@ class StructuralIntegrityPropertyService extends ObjectPropertyService
      */
     protected function getBonusPercentage(PlayerService $player): int
     {
-        $armor_technology_level = $player->getResearchLevel('armor_technology');
+        $armor_technology_level = $player->getEffectiveCombatLevel('armor_technology');
         // Every level of armor technology gives 10% bonus.
         return $armor_technology_level * 10;
     }

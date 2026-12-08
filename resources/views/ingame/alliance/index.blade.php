@@ -1,5 +1,9 @@
 @extends('ingame.layouts.main')
 
+@section('page-viewport')
+<meta name="viewport" content="width=device-width, initial-scale=1">
+@endsection
+
 @section('content')
 
     @if (session('status'))
@@ -98,7 +102,7 @@
                                         </a>
                                     </li>
                                 @endif
-                                @if($member && $member->hasPermission(\OGame\Models\AllianceRank::PERMISSION_MANAGE_CLASSES))
+                                @if($member)
                                     <li>
                                         <a class="classselection navi" rel="{{ route('alliance.ajax.classes') }}" data-tab="classselection">
                                             <span>{{ __('t_ingame.alliance.tab_classes') }}</span>

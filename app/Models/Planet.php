@@ -20,6 +20,7 @@ use Illuminate\Support\Carbon;
  * @property int $planet
  * @property int $planet_type
  * @property int $destroyed
+ * @property int|null $alliance_class
  * @property int $diameter
  * @property int $field_current
  * @property int $field_max

@@ -10,6 +10,7 @@
 <div class="sectioncontent" id="allyData" style="display: none;">
     <div class="contentz">
         <table class="members bborder">
+            <tr><td class="desc">{{ __('alliance_class.title') }}:</td><td class="value">@include('ingame.alliance.class_badge')</td></tr>
             <tbody>
             <tr class="alt">
                 <td class="desc">{{ __('t_ingame.alliance.name') }}:</td>

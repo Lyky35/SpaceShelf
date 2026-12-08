@@ -274,7 +274,7 @@ abstract class GameMission
      */
     public function start(PlanetService $planet, Coordinate $targetCoordinate, PlanetType $targetType, UnitCollection $units, Resources $resources, float $speedPercent, int $holdingHours = 0, int $parentId = 0, bool $retreatAfterDefenderRetreat = false): FleetMission
     {
-        $consumption = $this->fleetMissionService->calculateConsumption($planet, $units, $targetCoordinate, $holdingHours, $speedPercent);
+        $consumption = $this->fleetMissionService->calculateConsumption($planet, $units, $targetCoordinate, $holdingHours, $speedPercent, $targetType);
         $consumption_resources = new Resources(0, 0, $consumption, 0);
 
         $total_deuterium = $resources->deuterium->get() + $consumption_resources->deuterium->get();
@@ -305,7 +305,8 @@ abstract class GameMission
 
         // Time fleet mission will arrive.
         // TODO: refactor calculate to gamemission base class?
-        $time_end = $time_start + $this->fleetMissionService->calculateFleetMissionDuration($planet, $targetCoordinate, $units, $this, $speedPercent);
+        $speedSnapshot = $this->fleetMissionService->speedSnapshot($planet, $targetCoordinate, $units, static::$typeId, $targetType);
+        $time_end = $time_start + $this->fleetMissionService->calculateFleetMissionDuration($planet, $targetCoordinate, $units, $this, $speedPercent, $targetType, $speedSnapshot);
 
         $mission = new FleetMission();
 
@@ -320,6 +321,7 @@ abstract class GameMission
         }
 
         $mission->user_id = $player->getId();
+        $mission->speed_snapshot = $speedSnapshot;
 
         $mission->type_from = $planet->getPlanetType()->value;
         $mission->planet_id_from = $planet->getPlanetId();
@@ -670,6 +672,7 @@ abstract class GameMission
         $mission = new FleetMission();
         $mission->parent_id = $parentMission->id;
         $mission->user_id = $parentMission->user_id;
+        $mission->speed_snapshot = $parentMission->speed_snapshot;
 
         // Set the type_from and type_to to the opposite of the parent mission.
         $mission->type_from = $parentMission->type_to;

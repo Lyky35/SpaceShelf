@@ -7,6 +7,7 @@ use OGame\Http\Controllers\Admin\FleetTimingController;
 use OGame\Http\Controllers\Admin\RulesController as AdminRulesController;
 use OGame\Http\Controllers\Admin\ServerAdministrationController;
 use OGame\Http\Controllers\Admin\ServerSettingsController as AdminServerSettingsController;
+use OGame\Http\Controllers\AllianceClassController;
 use OGame\Http\Controllers\AllianceController;
 use OGame\Http\Controllers\AllianceDepotController;
 use OGame\Http\Controllers\AuctionController;
@@ -55,7 +56,7 @@ use OGame\Http\Controllers\TechtreeController;
 |
 */
 
-Route::redirect('/', '/overview', 301);
+Route::permanentRedirect('/', '/overview');
 
 // Language switcher — accessible to both guests and authenticated users.
 Route::get('/lang/{lang}', [LanguageController::class, 'switchLang'])->name('language.switch');
@@ -201,6 +202,9 @@ Route::middleware(['auth', 'banned', 'globalgame', 'locale', 'firstlogin'])->gro
     Route::post('/merchant/scrap/bargain', [MerchantController::class, 'scrapBargain'])->name('merchant.scrap.bargain');
     Route::post('/merchant/scrap/execute', [MerchantController::class, 'scrapExecute'])->name('merchant.scrap.execute');
 
+    Route::get('/alliance/classes/state', [AllianceClassController::class, 'state'])->name('alliance-class.state');
+    Route::post('/alliance/classes/operate', [AllianceClassController::class, 'operate'])->name('alliance-class.operate');
+    Route::post('/ajax/galaxy/alliance-system', [AllianceClassController::class, 'system'])->name('alliance-class.system');
     Route::get('/alliance', [AllianceController::class, 'index'])->name('alliance.index');
     Route::get('/alliance/apply/{alliance_id}', [AllianceController::class, 'showApplicationForm'])->name('alliance.application.form');
     Route::get('/alliance/info/{alliance_id}', [AllianceController::class, 'info'])->name('alliance.info');

@@ -399,6 +399,7 @@ class AllianceController extends OGameController
         return response()->json([
             'content' => [
                 'alliance/alliance_classes' => view('ingame.alliance.classes')->with([
+                    'player' => $player,
                     'alliance' => $alliance,
                     'member' => $member,
                 ])->render(),

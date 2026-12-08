@@ -107,6 +107,10 @@
                             {{ $allianceRank ?? '-' }}
                         </td>
                     </tr>
+                    <tr>
+                        <td>{{ __('alliance_class.title') }}</td>
+                        <td>@include('ingame.alliance.class_badge')</td>
+                    </tr>
                     @if($alliance->external_text)
                         <tr>
                             <td colspan="2" height="100" class="textLeft allyText" id="allianceTextContent">

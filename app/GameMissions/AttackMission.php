@@ -301,7 +301,9 @@ class AttackMission extends GameMission
                         $defenderPlanet->getPlanetCoordinates(),
                         $fleetResult->unitsResult,
                         $this,
-                        10
+                        10,
+                        $defenderPlanet->getPlanetType(),
+                        $fleetMission->speed_snapshot
                     );
 
                     // Calculate wreck field for General class attacker

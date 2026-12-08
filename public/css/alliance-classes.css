@@ -1,0 +1,35 @@
+#allianceclassselection .allianceclass.boxes {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 8px;
+    width: 100%;
+    height: auto;
+}
+#allianceclassselection .allianceclass.box {
+    box-sizing: border-box;
+    float: none;
+    width: auto;
+    margin: 0;
+    overflow: hidden;
+}
+#allianceclassselection .boxClassBoni { height: auto; min-height: 150px; }
+#allianceclassselection .class-action { white-space: normal; height: auto; min-height: 32px; }
+#allianceclassselection [hidden] { display: none !important; }
+#allianceclassselection button:disabled { opacity: .5; cursor: default; }
+@media (max-width: 700px) {
+    html:has(#allianceclassselection), body:has(#allianceclassselection) { overflow-x: clip; }
+    body:has(#allianceclassselection), body:has(#allianceclassselection) :is(#pageContent, #middle, #eventlistcomponent, #alliancecomponent, #netz, #alliance, #inhalt, .alliance_wrapper, .allianceContent) {
+        width: 100%; min-width: 0; max-width: 100%; margin: 0; padding: 0; float: none; position: static;
+    }
+    body:has(#allianceclassselection) :is(#top, #left, #right, #siteHeader, #siteFooter) { display: none; }
+    body:has(#allianceclassselection) #planet { width: 100%; height: 80px !important; min-height: 80px !important; }
+    body:has(#allianceclassselection) #tabs { width: 100%; height: auto; }
+    body:has(#allianceclassselection) #tab-ally { display: grid !important; grid-template-columns: repeat(3, minmax(0, 1fr)); width: 100%; height: auto; position: static; background: #101c28; }
+    body:has(#allianceclassselection) #tab-ally li { display: block; width: auto !important; min-width: 0; height: auto; margin: 0; float: none; background: none; }
+    body:has(#allianceclassselection) #tab-ally a { display: block; width: 100%; height: 32px; line-height: 32px; text-align: center; background: none; }
+    body:has(#allianceclassselection) #tab-ally li.aktiv { background: #263c50; }
+    #allianceclassselection, #allianceclassselection > .content { box-sizing: border-box; width: 100%; min-width: 0; padding: 6px; }
+    #allianceclassselection .allianceclass.boxes { grid-template-columns: 1fr; }
+    #allianceclassselection .allianceclass.box { min-height: 0 !important; }
+    #allianceclassselection button { font-size: 14px; min-height: 36px; }
+}

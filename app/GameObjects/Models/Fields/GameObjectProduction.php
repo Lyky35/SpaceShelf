@@ -3,6 +3,7 @@
 namespace OGame\GameObjects\Models\Fields;
 
 use Closure;
+use OGame\Enums\AllianceClass;
 use OGame\Models\{
     ProductionIndex,
 };
@@ -131,6 +132,7 @@ class GameObjectProduction
         $this->calculateEngineer($productionIndex);
         $this->calculateGeologist($productionIndex);
         $this->calculateCharacterClass($productionIndex);
+        $this->calculateAllianceClass($productionIndex);
         $this->calculateCrawlerProduction($productionIndex);
         $this->calculateCommandingStaff($productionIndex);
         $this->calculateItems($productionIndex);
@@ -315,6 +317,30 @@ class GameObjectProduction
                     * 0.1
                 )
             );
+        }
+    }
+
+    /**
+     * Calculates Trader alliance class bonus: +5% of the base mine and slot
+     * output for metal, crystal, deuterium and energy. Uses the same
+     * row-lock snapshot as the planet balances, so a concurrent class change
+     * cannot be overwritten by an older transaction.
+     *
+     * @param ProductionIndex $index
+     * @return void
+     */
+    private function calculateAllianceClass(ProductionIndex $index): void
+    {
+        if ($this->planetService->getAllianceClass() !== AllianceClass::TRADER) {
+            return;
+        }
+        foreach (['metal', 'crystal', 'deuterium', 'energy'] as $resource) {
+            // The alliance does not raise energy usage or the fusion reactor's
+            // deuterium consumption; the mineral bonus never touches base income.
+            if ($index->mine->{$resource}->get() > 0) {
+                $base = $index->mine->{$resource}->get() + $index->planet_slot->{$resource}->get();
+                $index->alliance_class->{$resource}->set(floor($base * 0.05));
+            }
         }
     }
 
@@ -585,6 +611,7 @@ class GameObjectProduction
         $productionIndex->total->add($productionIndex->engineer);
         $productionIndex->total->add($productionIndex->geologist);
         $productionIndex->total->add($productionIndex->character_class);
+        $productionIndex->total->add($productionIndex->alliance_class);
         $productionIndex->total->add($productionIndex->crawler);
         $productionIndex->total->add($productionIndex->commanding_staff);
         $productionIndex->total->add($productionIndex->items);

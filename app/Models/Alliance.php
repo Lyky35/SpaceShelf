@@ -29,6 +29,10 @@ use Illuminate\Support\Carbon;
  * @property bool $is_open
  * @property string $founder_rank_name
  * @property string $newcomer_rank_name
+ * @property int|null $alliance_class
+ * @property bool $class_selection_used
+ * @property Carbon|null $class_changed_at
+ * @property int $class_revision
  * @property Carbon|null $created_at
  * @property Carbon|null $updated_at
  * @property-read User $founder
@@ -143,6 +147,10 @@ class Alliance extends Model
     {
         return [
             'is_open' => 'boolean',
+            'alliance_class' => 'integer',
+            'class_selection_used' => 'boolean',
+            'class_changed_at' => 'datetime',
+            'class_revision' => 'integer',
         ];
     }
 }

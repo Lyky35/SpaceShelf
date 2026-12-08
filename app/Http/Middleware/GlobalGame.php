@@ -41,7 +41,7 @@ class GlobalGame
             /** @var PlayerService $player */
             app()->instance(PlayerService::class, $player);
 
-            if ($request->routeIs('auction.state', 'auction.receipt', 'auction.inventory', 'import-export.state', 'import-export.receipt')) {
+            if ($request->routeIs('alliance-class.state', 'auction.state', 'auction.receipt', 'auction.inventory', 'import-export.state', 'import-export.receipt')) {
                 return $next($request);
             }
 

@@ -26,7 +26,7 @@ class AttackPropertyService extends ObjectPropertyService
      */
     protected function getBonusPercentage(PlayerService $player): int
     {
-        $weapons_technology_level = $player->getResearchLevel('weapon_technology');
+        $weapons_technology_level = $player->getEffectiveCombatLevel('weapon_technology');
         // Every level technology gives 10% bonus.
         $bonus_percentage = $weapons_technology_level * 10;
 

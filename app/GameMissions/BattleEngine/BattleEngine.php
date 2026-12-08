@@ -117,31 +117,17 @@ abstract class BattleEngine
         $primaryAttacker = $this->attackers[0];
         $attackerPlayer = $primaryAttacker->player;
 
-        // Get base research levels
-        $attackerWeaponBase = $attackerPlayer->getResearchLevel('weapon_technology');
-        $attackerShieldBase = $attackerPlayer->getResearchLevel('shielding_technology');
-        $attackerArmorBase = $attackerPlayer->getResearchLevel('armor_technology');
-
         $defenderPlayer = $this->defenderPlanet->getPlayer();
         if ($defenderPlayer === null) {
             throw new RuntimeException('Battle defender planet has no owner.');
         }
-        $defenderWeaponBase = $defenderPlayer->getResearchLevel('weapon_technology');
-        $defenderShieldBase = $defenderPlayer->getResearchLevel('shielding_technology');
-        $defenderArmorBase = $defenderPlayer->getResearchLevel('armor_technology');
+        $result->attackerWeaponLevel = $attackerPlayer->getEffectiveCombatLevel('weapon_technology');
+        $result->attackerShieldLevel = $attackerPlayer->getEffectiveCombatLevel('shielding_technology');
+        $result->attackerArmorLevel = $attackerPlayer->getEffectiveCombatLevel('armor_technology');
 
-        // Apply General class combat research bonus (+2 levels)
-        $characterClassService = app(CharacterClassService::class);
-        $attackerCombatBonus = $characterClassService->getAdditionalCombatResearchLevels($attackerPlayer->getUser());
-        $defenderCombatBonus = $characterClassService->getAdditionalCombatResearchLevels($defenderPlayer->getUser());
-
-        $result->attackerWeaponLevel = $attackerWeaponBase + $attackerCombatBonus;
-        $result->attackerShieldLevel = $attackerShieldBase + $attackerCombatBonus;
-        $result->attackerArmorLevel = $attackerArmorBase + $attackerCombatBonus;
-
-        $result->defenderWeaponLevel = $defenderWeaponBase + $defenderCombatBonus;
-        $result->defenderShieldLevel = $defenderShieldBase + $defenderCombatBonus;
-        $result->defenderArmorLevel = $defenderArmorBase + $defenderCombatBonus;
+        $result->defenderWeaponLevel = $defenderPlayer->getEffectiveCombatLevel('weapon_technology');
+        $result->defenderShieldLevel = $defenderPlayer->getEffectiveCombatLevel('shielding_technology');
+        $result->defenderArmorLevel = $defenderPlayer->getEffectiveCombatLevel('armor_technology');
 
         // Combine all attacker fleets for backward-compatible units tracking
         $result->attackerUnitsStart = new UnitCollection();

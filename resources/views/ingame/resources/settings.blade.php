@@ -394,6 +394,14 @@
                             <td>
                             </td>
                         </tr>
+                        <tr>
+                            <td class="label">{{ __('alliance_class.title') }}</td>
+                            <td></td>
+                            @foreach (['metal', 'crystal', 'deuterium', 'energy'] as $resource)
+                                <td class="{{ $production_total->alliance_class->{$resource}->get() > 0 ? 'undermark' : 'normalmark' }}">{{ $production_total->alliance_class->{$resource}->getFormattedLong() }}</td>
+                            @endforeach
+                            <td></td>
+                        </tr>
                         <tr class="">
                             <td class="label">
                                 {{ __('t_ingame.resource_settings.commanding_staff') }}

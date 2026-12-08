@@ -3,10 +3,12 @@
 namespace OGame\GameObjects\Services\Properties;
 
 use Exception;
+use OGame\Enums\AllianceClass;
 use OGame\GameObjects\Models\Enums\GameObjectType;
 use OGame\GameObjects\Models\Fields\GameObjectPropertyDetails;
 use OGame\GameObjects\Models\Fields\GameObjectSpeedUpgrade;
 use OGame\GameObjects\Services\Properties\Abstracts\ObjectPropertyService;
+use OGame\Services\AllianceClassService;
 use OGame\Services\CharacterClassService;
 use OGame\Services\PlayerService;
 
@@ -58,6 +60,13 @@ class SpeedPropertyService extends ObjectPropertyService
             $breakdown['totalValue'] = $totalValue;
         }
 
+        if (in_array($this->parent_object->machine_name, ['small_cargo', 'large_cargo'], true)
+            && app(AllianceClassService::class)->is($player->getUser(), AllianceClass::TRADER)) {
+            $allianceBonus = $effectiveBase * 0.10;
+            $totalValue += $allianceBonus;
+            $breakdown['bonuses'][] = ['type' => 'Alliance class bonus', 'value' => $allianceBonus, 'percentage' => 10];
+            $breakdown['totalValue'] = $totalValue;
+        }
         return new GameObjectPropertyDetails($effectiveBase, $bonusValue, $totalValue, $breakdown);
     }
 

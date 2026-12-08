@@ -7,6 +7,7 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\View\View;
 use Log;
+use OGame\Enums\AllianceClass;
 use OGame\Facades\AppUtil;
 use OGame\Factories\PlanetServiceFactory;
 use OGame\GameMessages\WarDeclared;
@@ -16,6 +17,7 @@ use OGame\Models\FleetMission;
 use OGame\Models\Highscore;
 use OGame\Models\Planet;
 use OGame\Models\Planet\Coordinate;
+use OGame\Services\AllianceClassService;
 use OGame\Services\AllianceService;
 use OGame\Services\BuddyService;
 use OGame\Services\CharacterClassService;
@@ -74,6 +76,7 @@ class GalaxyController extends OGameController
         }
 
         return view('ingame.galaxy.index')->with([
+            'current_planet_id' => $planet->getPlanetId(),
             'current_galaxy' => $galaxy,
             'current_system' => $system,
             'espionage_probe_count' => $planet->getObjectAmount('espionage_probe'),
@@ -572,9 +575,8 @@ class GalaxyController extends OGameController
                     // check only accepts absolute URLs, and the fragment route
                     // renders it inside the in-game dialog instead of a new tab.
                     'overlayInfoLink' => route('alliance.info.overlay', ['alliance_id' => $alliance->id]),
-                    // Alliance class not implemented yet
-                    'allianceClassName' => null,
-                    'allianceClassCss' => null,
+                    'allianceClassName' => $alliance->alliance_class ? AllianceClass::from($alliance->alliance_class)->label() : null,
+                    'allianceClassCss' => $alliance->alliance_class ? AllianceClass::from($alliance->alliance_class)->sprite() : null,
                     // Application link - show if alliance is open and player is not in an alliance
                     'applicationLink' => (!$this->playerService->getUser()->alliance_id && $alliance->is_open)
                         ? route('alliance.index', ['alliance_id' => $alliance->id])
@@ -798,7 +800,7 @@ class GalaxyController extends OGameController
         $can_system_phalanx = false;
         if ($planet->isMoon()) {
             $phalanx_level = $planet->getObjectLevel('sensor_phalanx');
-            $can_system_phalanx = $phalanx_level > 0;
+            $can_system_phalanx = $phalanx_level > 0 && app(AllianceClassService::class)->is($player->getUser(), AllianceClass::RESEARCHER);
         }
 
         $usedFleetSlots = $player->getFleetSlotsInUse();
@@ -821,7 +823,7 @@ class GalaxyController extends OGameController
                 'canFly' => $usedFleetSlots < $maximumFleetSlots,
                 'canSendSystemDiscovery' => true,
                 'canSwitchGalaxy' => true,
-                'canSystemEspionage' => false,
+                'canSystemEspionage' => app(AllianceClassService::class)->is($player->getUser(), AllianceClass::WARRIOR),
                 'canSystemPhalanx' => $can_system_phalanx,
                 'currentPlanetId' => $planet->getPlanetId(),
                 'deuteriumInDebris' => true,
