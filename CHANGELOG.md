@@ -1,3 +1,47 @@
+0.17.4
+======
+December 08, 2026
+
+Highscore
+---------
+* Highscore pipeline switched to a vanilla-style daily midnight snapshot:
+  scores, alliance totals and ranks are all generated together at 00:00
+  (the rank pass used to run every five minutes)
+* Movement indicator (fork-original, best-effort): each rank cell shows an
+  up/down arrow versus the previous daily snapshot (new nullable
+  `prev_*_rank` columns; excluded players get a zeroed baseline)
+* Military sub-highscores (built/destroyed/lost/honor) no longer show
+  empty rows at the top: new players get placeholder subtype ranks again,
+  and NULL-rank rows now sort to the bottom defensively
+* Alliance info opens in the in-game overlay window (same dialog as
+  diplomacy/galaxy) from the galaxy tooltip and from both highscore
+  lists, instead of a new browser tab or popup window
+
+Bots
+----
+* Farm doctrine: bots prefer AFK accounts (inactive 7+ days) as targets
+* Far-hunt ring for aggressive raiders, with recycler debris escort
+* Bots scout upward at wealthier players; spy drones pinned out of attack
+  fleets
+* Harvest missions may target coordinates without a debris field
+* Victimization alliance founding path for repeatedly attacked bots
+* War-AI bug review recorded in TODO.md (ACS join gating gap + cleared
+  items)
+
+Performance
+-----------
+* Messages: single GROUP BY unread counts, bulk mark-viewed, keyset
+  pagination context, read-path reloadCache
+* Highscore: 30-day snapshot window for stat timelines + 5-minute
+  page-level cache
+* Colonisation: occupancy probe per system instead of per position;
+  chunked dark-matter regeneration
+* planet_moves due-scan index; online-contacts badge counted in SQL
+
+Documentation
+-------------
+* Quick-win perf items marked as shipped in TODO.md
+
 0.17.3
 ===========
 November 30, 2026

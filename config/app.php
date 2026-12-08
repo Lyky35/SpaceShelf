@@ -127,7 +127,7 @@ return [
     | Custom SpaceShelf app settings
     |--------------------------------------------------------------------------
      */
-    'version' => '0.17.3',
+    'version' => '0.17.4',
 
     /*
      * Pin every generated URL to https regardless of how the site is reached.
