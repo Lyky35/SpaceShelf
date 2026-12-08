@@ -1,3 +1,59 @@
+0.17.5
+======
+December 08, 2026
+
+Features
+--------
+* Alliance classes (Milestone D port, fork-original, best-effort, NOT
+  documented upstream): three mutually exclusive classes per alliance —
+  Warrior (fleets to alliance bodies +10% speed, +1 effective combat
+  level stacking with the personal General class, whole-system spy
+  dispatch), Trader (+10% cargo speed, +5% production, +10% storage) and
+  Researcher (+5% size on newly colonised planets, +10% expedition speed,
+  whole-galaxy sensor phalanx scans). One free selection once the
+  alliance is 14 days old, paid changes for 500,000 dark matter, and
+  departure-time speed snapshots so class changes never alter in-flight
+  durations. Galaxy page shows class badges and hosts the operations.
+* Auctioneer (Milestone C port, fork-original, best-effort): hourly
+  universe-wide auction rounds (GMT+8) selling the official 2021 item
+  set — resource production boosters (+10/20/30% for 7 days) and
+  building/research/unit queue-reducer robots in bronze/silver/gold
+  tiers. Bids are paid with resources drawn from several celestial
+  bodies; won/outbid game messages included.
+* Import-export merchant (Milestone C port, fork-original, best-effort):
+  one sealed offer per account per day (bronze/silver/gold roll), paid
+  with resources plus positive honor, two dark-matter rerolls and
+  midnight auto-claim of paid-but-unclaimed cargo.
+* Techtree: server-side layout engine replaces the client-side column
+  grid — node positions, orthogonal SVG edge routes with row gutters and
+  localized property tooltips are computed on the server.
+
+Bug Fixes
+---------
+* ACS defending fleets now resolve shield/attack/hull from their own
+  owner's tech and character class instead of the garrisoned planet's
+  owner's.
+* users.lang widened from varchar(2) to varchar(16) so regional locale
+  codes (e.g. zh-TW) survive a round-trip; new registrations store the
+  visitor's locale instead of hardcoded 'en'.
+* Fleet mission type 2 renders the localized "ACS Attack" label instead
+  of a hardcoded "Attack" in event lists and tooltip summaries.
+* Universe chat widget opens scrolled to the latest message on initial
+  page load (the 3-day window renders oldest-first, so it used to open
+  at the top); the 20s poller already re-pinned to the bottom.
+
+Other
+-----
+* Bots: recycler research prereqs — once the colony gates (impulse 3,
+  espionage 4, astrophysics 1) are open, the research brain pulls
+  combustion drive 6 + shielding technology 2 to the front of the list
+  while the salvage corps policy is active. Previously the priority list
+  parked shielding behind ~100 levels of economy tech, so the whole bot
+  population sat at shielding 0 and the standing corps dice silently
+  evaporated against an unbuildable ship.
+* README: full setup guide (requirements, .env reference, bot seeding,
+  admin roles, dev commands).
+
 0.17.4
 ======
 December 08, 2026
