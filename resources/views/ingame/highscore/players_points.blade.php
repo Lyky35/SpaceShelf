@@ -99,7 +99,12 @@
                                 <div class="highscoreNameHolder">
                                     @if(!empty($highscorePlayer['alliance_tag']))
                                         <span class="ally-tag">
-                                            <a href="{{ route('alliance.info', ['alliance_id' => $highscorePlayer['alliance_id']]) }}" target="_ally">
+                                            {{-- SpaceShelf: fork-original — same
+                                                 overlay-window treatment as the
+                                                 alliance highscore list (and the
+                                                 galaxy tooltip) instead of the
+                                                 target="_ally" popup window. --}}
+                                            <a href="{{ route('alliance.info.overlay', ['alliance_id' => $highscorePlayer['alliance_id']]) }}" class="overlay" data-overlay-modal="true" data-overlay-title="{{ __('t_ingame.alliance.info_title') }}">
                                                 [{{ $highscorePlayer['alliance_tag'] }}]
                                             </a>
                                         </span>

@@ -326,11 +326,20 @@ class HighscoreService
             function () use ($perPage, $pageOn, $adminVisible) {
                 $parsedHighscores = [];
 
+                $rankColumn = $this->highscoreType->name . '_rank';
+
                 $query = Highscore::query()
                     ->whereHas('player.tech')
                     ->with(['player', 'player.alliance', 'player.roles'])
                     ->validRanks()
-                    ->orderBy($this->highscoreType->name . '_rank');
+                    // SpaceShelf: defensive ordering — a row without a rank
+                    // for this type (NULL, e.g. a highscore row created after
+                    // the last GenerateHighscoreRanks run) must not float to
+                    // the top of the list the way MySQL's default NULL-first
+                    // ASC ordering does. Unranked players go to the bottom
+                    // until the scheduler ranks them.
+                    ->orderByRaw('ISNULL(' . $rankColumn . ')')
+                    ->orderBy($rankColumn);
 
                 // Filter out admin users if setting is disabled
                 if (!$adminVisible) {

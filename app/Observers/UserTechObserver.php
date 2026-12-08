@@ -25,6 +25,15 @@ class UserTechObserver
             'economy_rank' => Highscore::max('economy_rank') + 1,
             'research_rank' => Highscore::max('research_rank') + 1,
             'military_rank' => Highscore::max('military_rank') + 1,
+            // SpaceShelf: placeholder ranks for the military sub-highscores
+            // (built/destroyed/lost/honor) too. Without them a new player's
+            // subtype ranks stay NULL and — MySQL sorts NULLs first in ASC
+            // order — float to the TOP of those lists with empty rank cells
+            // until the nightly GenerateHighscoreRanks run picks them up.
+            'military_lost_rank' => Highscore::max('military_lost_rank') + 1,
+            'military_built_rank' => Highscore::max('military_built_rank') + 1,
+            'military_destroyed_rank' => Highscore::max('military_destroyed_rank') + 1,
+            'honor_rank' => Highscore::max('honor_rank') + 1,
         ]);
 
         // Clear highscore caches.

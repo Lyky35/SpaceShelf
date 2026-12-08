@@ -2,8 +2,10 @@
 
 namespace Tests\Feature;
 
+use Illuminate\Support\Facades\Cache;
 use OGame\Factories\PlayerServiceFactory;
 use OGame\Models\Alliance;
+use OGame\Models\AllianceHighscore;
 use OGame\Models\AllianceMember;
 use OGame\Models\User;
 use OGame\Services\AllianceService;
@@ -41,6 +43,7 @@ class AllianceInfoOverlayTest extends IsolatedAccountTestCase
         foreach ([&$this->createdAllianceId, &$this->foreignAllianceId] as $allianceIdRef) {
             if ($allianceIdRef !== null) {
                 AllianceMember::where('alliance_id', $allianceIdRef)->delete();
+                AllianceHighscore::where('alliance_id', $allianceIdRef)->delete();
                 Alliance::where('id', $allianceIdRef)->delete();
                 $allianceIdRef = null;
             }
@@ -184,5 +187,68 @@ class AllianceInfoOverlayTest extends IsolatedAccountTestCase
         $this->get('/overlay/alliance/info/' . $alliance->id)
             ->assertOk()
             ->assertDontSee('id="allianceInfoOverlayApplyBtn"', false);
+    }
+
+    /**
+     * The alliance highscore list must link alliance tags to the in-game
+     * overlay window (same treatment as the galaxy tooltip), not a new tab.
+     */
+    public function testAllianceHighscoreListLinksToOverlayWindow(): void
+    {
+        $alliance = resolve(AllianceService::class)->createAlliance($this->currentUserId, 'HSA' . rand(1000, 9999), 'Highscore Overlay Alliance');
+        $this->createdAllianceId = $alliance->id;
+
+        AllianceHighscore::create([
+            'alliance_id' => $alliance->id,
+            'general' => 1000,
+            'economy' => 1000,
+            'research' => 1000,
+            'military' => 1000,
+            'general_rank' => 1,
+            'economy_rank' => 1,
+            'research_rank' => 1,
+            'military_rank' => 1,
+        ]);
+
+        Cache::flush();
+
+        $response = $this->post('ajax/highscore', [
+            '_token' => csrf_token(),
+            'category' => 2,
+            'type' => 0,
+            'page' => 1,
+        ]);
+
+        $response->assertOk();
+        $response->assertSee('[' . $alliance->alliance_tag . ']', false);
+        // Tag link points at the overlay fragment route with the overlay class.
+        $response->assertSee(route('alliance.info.overlay', ['alliance_id' => $alliance->id]), false);
+        $response->assertSee('class="overlay txt_link"', false);
+    }
+
+    /**
+     * The player highscore list must link alliance tags to the overlay window
+     * too (it used target="_ally", a popup window).
+     */
+    public function testPlayerHighscoreListLinksToOverlayWindow(): void
+    {
+        $alliance = resolve(AllianceService::class)->createAlliance($this->currentUserId, 'HSP' . rand(1000, 9999), 'Player Highscore Overlay');
+        $this->createdAllianceId = $alliance->id;
+
+        Cache::flush();
+
+        // Focus the list on the current player's own row (the observer's
+        // placeholder rank sits at the bottom of the list).
+        $response = $this->post('ajax/highscore', [
+            '_token' => csrf_token(),
+            'category' => 1,
+            'type' => 0,
+            'searchRelId' => $this->currentUserId,
+        ]);
+
+        $response->assertOk();
+        $response->assertSee('[' . $alliance->alliance_tag . ']', false);
+        $response->assertSee(route('alliance.info.overlay', ['alliance_id' => $alliance->id]), false);
+        $response->assertSee('class="overlay"', false);
     }
 }

@@ -80,7 +80,13 @@
                             <span>{{ $highscoreAlliance['name'] }}</span>
                         </div>
                         <div class="ally-tag">
-                            <a href="{{ route('alliance.info', ['alliance_id' => $highscoreAlliance['id']]) }}" target="_blank" class="txt_link">[{{ $highscoreAlliance['tag'] }}]</a>
+                            {{-- SpaceShelf: fork-original — open the alliance
+                                 info in the in-game overlay window (same
+                                 openOverlay mechanism as the galaxy/diplomacy
+                                 actions) instead of a new browser tab. The
+                                 fixed dialog title keeps openOverlay's
+                                 :contains() dedup selector safe. --}}
+                            <a href="{{ route('alliance.info.overlay', ['alliance_id' => $highscoreAlliance['id']]) }}" class="overlay txt_link" data-overlay-modal="true" data-overlay-title="{{ __('t_ingame.alliance.info_title') }}">[{{ $highscoreAlliance['tag'] }}]</a>
                         </div>
                     </td>
 
