@@ -58,8 +58,8 @@ class TechtreeTest extends IsolatedAccountTestCase
 
         $response = $this->get('ajax/techtree?tab=4&object_id=' . $object->id);
         // Assert that no prerequisites are met for any of the applications.
-        $response->assertSee('data-prerequisites-met="false"', false);
-        $response->assertDontSee('data-prerequisites-met="true"', false);
+        $response->assertSeeHtml('data-prerequisites-met="false"');
+        $response->assertDontSeeHtml('data-prerequisites-met="true"');
 
         // Set character class to Collector (required for Crawler)
         $player = $this->planetService->getPlayer();
@@ -98,8 +98,8 @@ class TechtreeTest extends IsolatedAccountTestCase
         $response = $this->get('ajax/techtree?tab=4&object_id=' . $object->id);
 
         // Assert that all prerequisites are now met for all applications.
-        $response->assertDontSee('data-prerequisites-met="false"', false);
-        $response->assertSee('data-prerequisites-met="true"', false);
+        $response->assertDontSeeHtml('data-prerequisites-met="false"');
+        $response->assertSeeHtml('data-prerequisites-met="true"');
     }
 
     /**
@@ -120,6 +120,20 @@ class TechtreeTest extends IsolatedAccountTestCase
                 $this->fail('AJAX techinfo applications page for "' . $defenseObject->title . '"');
             }
         }
+    }
+
+    /**
+     * Verify that the techtree graph renders with server-side positioned nodes
+     * and SVG edges for objects that have prerequisites.
+     */
+    public function testTechtreeGraphRendersServerSideLayout(): void
+    {
+        // Impulse drive has prerequisites (energy technology, research lab),
+        // so the graph must contain SVG edges and absolutely positioned nodes.
+        $object = ObjectService::getObjectByMachineName('impulse_drive');
+        $response = $this->get('ajax/techtree?tab=1&object_id=' . $object->id);
+
+        $response->assertStatus(200)->assertSeeHtml('<svg')->assertSeeHtml('<polyline')->assertSeeHtml('techtreeNode" style="left:')->assertSeeHtml('--icon-size: 84px');
     }
 
     /**

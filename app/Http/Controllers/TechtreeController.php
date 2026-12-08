@@ -8,6 +8,7 @@ use Illuminate\View\View;
 use OGame\GameObjects\Models\Abstracts\GameObject;
 use OGame\GameObjects\Models\Calculations\CalculationType;
 use OGame\GameObjects\Models\Enums\GameObjectType;
+use OGame\GameObjects\Models\Techtree\TechtreeLayout;
 use OGame\GameObjects\Models\Techtree\TechtreeRequiredBy;
 use OGame\GameObjects\Models\Techtree\TechtreeRequirement;
 use OGame\Services\ObjectService;
@@ -33,39 +34,14 @@ class TechtreeController extends OGameController
         $object = ObjectService::getObjectById($object_id);
 
         if ($tab === 1) {
+            // getTechtreeArray() always seeds the root object at depth 1, so the
+            // array is never empty for this top-level call.
+            /** @var non-empty-array<TechtreeRequirement> $techtree */
             $techtree = $this->getTechtreeArray($object, $player->planets->current());
-
-            // Get the amount of columns in the techtree by getting the highest column number.
-            $columns = array_column($techtree, 'column');
-            $amount_of_columns = !empty($columns) ? max($columns) + 1 : 1;
-
-            // Create techtree array with all unique items for a specific depth as a sub-array.
-            // This makes it easier to render the tech tree in the template.
-            $techtree_by_depth = [];
-            $items_added = [];
-            foreach ($techtree as $requirement) {
-                $unique_key = $requirement->gameObject->id . '|' . $requirement->levelRequired;
-                if (!isset($items_added[$unique_key])) {
-                    $items_added[$unique_key] = true;
-                    $techtree_by_depth[$requirement->depth][$requirement->column] = $requirement;
-                }
-            }
-
-            // Create unique requirements array where every requirement with a specific level
-            // only appears once. This is used to create the endpoints list.
-            $techtree_unique = [];
-            foreach ($techtree as $requirement) {
-                if (!isset($techtree_unique[$requirement->gameObject->id . $requirement->levelRequired])) {
-                    $techtree_unique[$requirement->gameObject->id . $requirement->levelRequired] = $requirement;
-                }
-            }
 
             return view('ingame.techtree.techtree')->with([
                 'object' => $object,
-                'amount_of_columns' => $amount_of_columns,
-                'techtree' => $techtree,
-                'techtree_unique' => $techtree_unique,
-                'techtree_by_depth' => $techtree_by_depth,
+                'layout' => new TechtreeLayout($techtree),
             ]);
         } elseif ($tab === 2) {
             return view('ingame.techtree.techinfo')->with([
@@ -306,14 +282,14 @@ class TechtreeController extends OGameController
         }
 
         $tooltips_array = [];
-        $tooltips_array['structural_integrity'] = $this->getPropertyTooltip($properties->structural_integrity->name, $structural_integrity->breakdown, $structural_integrity->totalValue);
-        $tooltips_array['shield'] = $this->getPropertyTooltip($properties->shield->name, $shield->breakdown, $shield->totalValue);
-        $tooltips_array['attack'] = $this->getPropertyTooltip($properties->attack->name, $attack->breakdown, $attack->totalValue);
+        $tooltips_array['structural_integrity'] = $this->getPropertyTooltip(__('t_ingame.techtree.properties_structural_integrity'), $structural_integrity->breakdown, $structural_integrity->totalValue);
+        $tooltips_array['shield'] = $this->getPropertyTooltip(__('t_ingame.techtree.properties_shield_strength'), $shield->breakdown, $shield->totalValue);
+        $tooltips_array['attack'] = $this->getPropertyTooltip(__('t_ingame.techtree.properties_attack_strength'), $attack->breakdown, $attack->totalValue);
 
         if ($object->type !== GameObjectType::Defense) {
-            $tooltips_array['speed'] = $this->getPropertyTooltip($properties->speed->name, $speed->breakdown, $speed->totalValue);
-            $tooltips_array['capacity'] = $this->getPropertyTooltip($properties->capacity->name, $capacity->breakdown, $capacity->totalValue);
-            $tooltips_array['fuel'] = $this->getPropertyTooltip($properties->fuel->name, $fuel->breakdown, $fuel->totalValue);
+            $tooltips_array['speed'] = $this->getPropertyTooltip(__('t_ingame.techtree.properties_speed'), $speed->breakdown, $speed->totalValue);
+            $tooltips_array['capacity'] = $this->getPropertyTooltip(__('t_ingame.techtree.properties_cargo_capacity'), $capacity->breakdown, $capacity->totalValue);
+            $tooltips_array['fuel'] = $this->getPropertyTooltip(__('t_ingame.techtree.properties_fuel_usage'), $fuel->breakdown, $fuel->totalValue);
         }
 
         return view('ingame.techtree.info.properties')->with([
@@ -445,11 +421,10 @@ class TechtreeController extends OGameController
      * @param GameObject $object
      * @param PlanetService $planet
      * @param int $depth
-     * @param int $column
      * @param TechtreeRequirement|null $parent
      * @return array<TechtreeRequirement>
      */
-    private function getTechtreeArray(GameObject $object, PlanetService $planet, int $depth = 1, int &$column = 0, TechtreeRequirement|null $parent = null): array
+    private function getTechtreeArray(GameObject $object, PlanetService $planet, int $depth = 1, TechtreeRequirement|null $parent = null): array
     {
         $techtree_array = [];
 
@@ -460,15 +435,16 @@ class TechtreeController extends OGameController
             } else {
                 $object_level = $planet->getObjectLevel($object->machine_name);
             }
-            $requirement = new TechtreeRequirement(0, 0, null, $object, 0, $object_level);
+            $requirement = new TechtreeRequirement(0, null, $object, 0, $object_level);
             $techtree_array[] = $requirement;
 
             // Set current object as parent for the loop below.
             $parent = $requirement;
         }
 
+        $branches = [];
+        $indirectLevels = [];
         foreach ($object->requirements as $requirement) {
-            $current_column = $column++;  // Increment column for each requirement
             $object = ObjectService::getObjectByMachineName($requirement->object_machine_name);
 
             if ($object->type === GameObjectType::Research) {
@@ -477,12 +453,22 @@ class TechtreeController extends OGameController
                 $object_level = $planet->getObjectLevel($object->machine_name);
             }
 
-            $requirement = new TechtreeRequirement($depth, $current_column, $parent, $object, $requirement->level, $object_level);
-            $techtree_array[] = $requirement;
+            $requirement = new TechtreeRequirement($depth, $parent, $object, $requirement->level, $object_level);
+            $descendants = $this->getTechtreeArray($object, $planet, $depth + 1, $requirement);
+            $branches[] = [$requirement, $descendants];
+            foreach ($descendants as $descendant) {
+                $id = $descendant->gameObject->id;
+                $indirectLevels[$id] = max($indirectLevels[$id] ?? 0, $descendant->levelRequired);
+            }
+        }
 
-            // Get requirements for this object recursively
-            $child_requirements = $this->getTechtreeArray($object, $planet, $depth + 1, $column, $requirement);
-            $techtree_array = array_merge($techtree_array, $child_requirements);
+        // A prerequisite reached through another branch already explains this level in the diagram.
+        foreach ($branches as [$requirement, $descendants]) {
+            if (($indirectLevels[$requirement->gameObject->id] ?? -1) >= $requirement->levelRequired) {
+                continue;
+            }
+            $techtree_array[] = $requirement;
+            $techtree_array = array_merge($techtree_array, $descendants);
         }
 
         return $techtree_array;
