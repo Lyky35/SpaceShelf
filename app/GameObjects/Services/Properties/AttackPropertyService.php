@@ -22,6 +22,13 @@ class AttackPropertyService extends ObjectPropertyService
     private const LASER_TECH_BONUS_UNITS = ['light_laser', 'heavy_laser'];
 
     /**
+     * Units whose attack power additionally scales with ion technology level.
+     *
+     * @var string[]
+     */
+    private const ION_TECH_BONUS_UNITS = ['cruiser', 'ion_cannon'];
+
+    /**
      * @inheritdoc
      */
     protected function getBonusPercentage(PlayerService $player): int
@@ -34,6 +41,13 @@ class AttackPropertyService extends ObjectPropertyService
         // technology research, gaining 10% of their base attack per research level.
         if (in_array($this->parent_object->machine_name, self::LASER_TECH_BONUS_UNITS, true)) {
             $bonus_percentage += $player->getResearchLevel('laser_technology') * 10;
+        }
+
+        // SpaceShelf balance tweak: cruisers and ion cannons additionally
+        // benefit from ion technology research, gaining 1% of their base
+        // attack per research level.
+        if (in_array($this->parent_object->machine_name, self::ION_TECH_BONUS_UNITS, true)) {
+            $bonus_percentage += $player->getResearchLevel('ion_technology');
         }
 
         return $bonus_percentage;

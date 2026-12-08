@@ -6,9 +6,11 @@ use OGame\Services\ObjectService;
 use Tests\UnitTestCase;
 
 /**
- * Unit tests for AttackPropertyService, covering the SpaceShelf balance tweak
- * that lets laser defense towers benefit from laser technology research
- * (+10% of base attack per research level, on top of the weapon technology bonus).
+ * Unit tests for AttackPropertyService, covering the SpaceShelf balance tweaks
+ * that let laser defense towers benefit from laser technology research
+ * (+10% of base attack per research level) and cruisers/ion cannons benefit
+ * from ion technology research (+1% of base attack per research level), both
+ * on top of the weapon technology bonus.
  */
 class AttackPropertyServiceTest extends UnitTestCase
 {
@@ -75,5 +77,74 @@ class AttackPropertyServiceTest extends UnitTestCase
         // Weapon technology bonus still applies to them as normal.
         $this->playerService->setResearchLevel('weapon_technology', 2, false);
         $this->assertEquals(96, $rocketLauncher->properties->attack->calculate($this->playerService)->totalValue);
+    }
+
+    public function testCruiserAttackScalesWithIonTechnology(): void
+    {
+        $this->createAndSetUserTechModel([]);
+        $cruiser = ObjectService::getUnitObjectByMachineName('cruiser');
+
+        $this->playerService->setResearchLevel('weapon_technology', 0, false);
+
+        // Base attack is 400 at ion technology level 0.
+        $this->playerService->setResearchLevel('ion_technology', 0, false);
+        $this->assertEquals(400, $cruiser->properties->attack->calculate($this->playerService)->totalValue);
+
+        // Level 5: 400 + intdiv(400 * 5, 100) = 420.
+        $this->playerService->setResearchLevel('ion_technology', 5, false);
+        $this->assertEquals(420, $cruiser->properties->attack->calculate($this->playerService)->totalValue);
+
+        // Level 10: 400 + 40 = 440.
+        $this->playerService->setResearchLevel('ion_technology', 10, false);
+        $this->assertEquals(440, $cruiser->properties->attack->calculate($this->playerService)->totalValue);
+    }
+
+    public function testIonCannonAttackScalesWithIonTechnology(): void
+    {
+        $this->createAndSetUserTechModel([]);
+        $ionCannon = ObjectService::getUnitObjectByMachineName('ion_cannon');
+
+        $this->playerService->setResearchLevel('weapon_technology', 0, false);
+
+        // Base attack is 150 at ion technology level 0.
+        $this->playerService->setResearchLevel('ion_technology', 0, false);
+        $this->assertEquals(150, $ionCannon->properties->attack->calculate($this->playerService)->totalValue);
+
+        // Level 4: 150 + intdiv(150 * 4, 100) = 156.
+        $this->playerService->setResearchLevel('ion_technology', 4, false);
+        $this->assertEquals(156, $ionCannon->properties->attack->calculate($this->playerService)->totalValue);
+
+        // Level 10: 150 + 15 = 165.
+        $this->playerService->setResearchLevel('ion_technology', 10, false);
+        $this->assertEquals(165, $ionCannon->properties->attack->calculate($this->playerService)->totalValue);
+    }
+
+    public function testIonTechnologyStacksWithWeaponTechnologyOnCruisers(): void
+    {
+        $this->createAndSetUserTechModel([]);
+        $cruiser = ObjectService::getUnitObjectByMachineName('cruiser');
+
+        // Weapon tech gives 50%, ion tech another 5% → +55% of base: 400 + 220 = 620.
+        $this->playerService->setResearchLevel('weapon_technology', 5, false);
+        $this->playerService->setResearchLevel('ion_technology', 5, false);
+        $this->assertEquals(620, $cruiser->properties->attack->calculate($this->playerService)->totalValue);
+    }
+
+    public function testIonTechnologyDoesNotAffectOtherUnits(): void
+    {
+        $this->createAndSetUserTechModel([]);
+        $lightLaser = ObjectService::getUnitObjectByMachineName('light_laser');
+        $battleShip = ObjectService::getUnitObjectByMachineName('battle_ship');
+
+        // Ion technology must not change other units' attack.
+        $this->playerService->setResearchLevel('weapon_technology', 0, false);
+        $this->playerService->setResearchLevel('ion_technology', 10, false);
+
+        $this->assertEquals(100, $lightLaser->properties->attack->calculate($this->playerService)->totalValue);
+        $this->assertEquals(1000, $battleShip->properties->attack->calculate($this->playerService)->totalValue);
+
+        // Weapon technology bonus still applies to them as normal.
+        $this->playerService->setResearchLevel('weapon_technology', 2, false);
+        $this->assertEquals(120, $lightLaser->properties->attack->calculate($this->playerService)->totalValue);
     }
 }
