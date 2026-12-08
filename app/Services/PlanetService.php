@@ -42,6 +42,27 @@ class PlanetService
      * @var Planet
      */
     private Planet $planet;
+    private ?array $itemEffects = null;
+    private ?int $productionTime = null;
+
+    private function itemEffects(): array
+    {
+        if (empty($this->planet->has_item_effects)) {
+            return [];
+        }
+        return $this->itemEffects ??= DB::table('planet_item_effects')->where('planet_id', $this->getPlanetId())->get()->all();
+    }
+
+    public function itemProductionPercent(string $resource): int
+    {
+        $time = $this->productionTime ?? Date::now()->timestamp;
+        foreach ($this->itemEffects() as $effect) {
+            if ($effect->resource_type === $resource && $effect->starts_at <= $time && $time < $effect->ends_at) {
+                return (int) $effect->bonus_percent;
+            }
+        }
+        return 0;
+    }
 
     /**
      * The player object who owns this planet.
@@ -93,6 +114,7 @@ class PlanetService
      */
     public function loadByPlanetId(int $id): void
     {
+        $this->itemEffects = null;
         // Fetch planet model
         $planet = Planet::where('id', $id)->first();
 
@@ -175,6 +197,7 @@ class PlanetService
      */
     public function setPlanet(Planet $planet): void
     {
+        $this->itemEffects = null;
         $this->planet = $planet;
     }
 
@@ -1419,6 +1442,32 @@ class PlanetService
      */
     public function updateResourcesUntil(int $until_time, bool $save_planet = true): void
     {
+        $boundaries = [];
+        foreach ($this->itemEffects() as $effect) {
+            foreach ([$effect->starts_at, $effect->ends_at] as $time) {
+                if ($this->planet->time_last_update < $time && $time <= $until_time) {
+                    $boundaries[(int) $time] = (int) $time;
+                }
+            }
+        }
+        sort($boundaries, SORT_NUMERIC);
+        try {
+            foreach ($boundaries as $time) {
+                $this->accrueResourcesUntil($time, false);
+                $this->productionTime = $time;
+                $this->updateResourceProductionStats(false);
+            }
+            $this->accrueResourcesUntil($until_time, $save_planet);
+            if ($save_planet && $boundaries) {
+                $this->save();
+            }
+        } finally {
+            $this->productionTime = null;
+        }
+    }
+
+    private function accrueResourcesUntil(int $until_time, bool $save_planet): void
+    {
         $time_last_update = $this->planet->time_last_update;
 
         // Initialize time_last_update if not set to prevent calculating from epoch
@@ -1723,7 +1772,12 @@ class PlanetService
                 }
 
                 // Update production/storage stats for subsequent resource calculations
-                $this->updateResourceProductionStats(false);
+                $this->productionTime = (int) $item->time_end;
+                try {
+                    $this->updateResourceProductionStats(false);
+                } finally {
+                    $this->productionTime = null;
+                }
                 $this->updateResourceStorageStats(false);
 
                 // Start next item in queue (if any)

@@ -36,10 +36,10 @@
                 <button class="to_shop active tooltip js_hideTipOnMobile" title="{{ __('t_ingame.shop.tooltip_shop') }}">
                     <span class="to_shop_icon">{{ __('t_ingame.shop.btn_shop') }}</span>
                 </button>
-                <button class="to_inventory tooltip js_hideTipOnMobile" title="{{ __('t_ingame.shop.tooltip_inventory') }}">
+                <a href="{{ route('auction.index') }}#inventory" class="to_inventory tooltip js_hideTipOnMobile" title="{{ __('t_ingame.shop.tooltip_inventory') }}">
         <span class="to_inventory_icon">
             {{ __('t_ingame.shop.btn_inventory') }}            </span>
-                </button>
+                </a>
 
                 <div id="itemBox" class="border5px">
                     <div class="aside">
@@ -105,7 +105,7 @@
             $tooltip = $itemName . '|' . $itemDesc . '<br /><br />' .
                        __('t_ingame.shop.item_duration') . ': ' . __('t_ingame.shop.now') . '<br /><br />' .
                        __('t_ingame.shop.item_price') . ': ' . number_format($item['price'], 0, '', '.') . ' ' . __('t_ingame.shop.dark_matter') . '<br />' .
-                       __('t_ingame.shop.item_in_inventory') . ': 0';
+                       __('t_ingame.shop.item_in_inventory') . ': ' . ($ownedItems[$item['ref']] ?? 0);
         @endphp
         <div class="item_img r_{{ $item['rarity'] }}" style="background-image: url(/img/icons/{{ $item['image_hash'] }}-100x.png);">
             <div class="item_img_box">

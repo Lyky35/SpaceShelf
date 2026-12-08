@@ -73,16 +73,16 @@ class DarkMatterService
      * @param int $amount
      * @param string $type Transaction type from DarkMatterTransactionType enum
      * @param string $description
-     * @return void
+     * @return int The id of the recorded dark matter transaction.
      * @throws Exception
      */
-    public function debit(User $user, int $amount, string $type, string $description): void
+    public function debit(User $user, int $amount, string $type, string $description): int
     {
         if ($amount < 0) {
             throw new Exception('Cannot debit negative amount');
         }
 
-        DB::transaction(function () use ($user, $amount, $type, $description) {
+        return DB::transaction(function () use ($user, $amount, $type, $description) {
             // Lock the user row for update
             $user = User::where('id', $user->id)->lockForUpdate()->first();
             if ($user === null) {
@@ -99,13 +99,13 @@ class DarkMatterService
             $user->save();
 
             // Record transaction (negative amount for debit)
-            $this->transactionService->recordTransaction(
+            return (int) $this->transactionService->recordTransaction(
                 $user,
                 -$amount,
                 $type,
                 $description,
                 $user->dark_matter
-            );
+            )->id;
         });
     }
 

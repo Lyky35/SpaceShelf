@@ -12,6 +12,7 @@ use OGame\GameMessages\AllianceApplicationRejected;
 use OGame\GameMessages\AllianceBroadcast;
 use OGame\GameMessages\AllianceInviteReceived;
 use OGame\GameMessages\AllianceInviteResponded;
+use OGame\GameMessages\AuctionNotice;
 use OGame\GameMessages\BattleReport;
 use OGame\GameMessages\BuddyRemoved;
 use OGame\GameMessages\BuddyRequestAccepted;
@@ -135,6 +136,7 @@ class GameMessageFactory
 
         // Diplomacy messages (fork-original, best-effort)
         'war_declared' => WarDeclared::class,
+        'auction_notice' => AuctionNotice::class,
     ];
 
     /**

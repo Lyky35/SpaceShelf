@@ -1,0 +1,52 @@
+#auctioneer-page {width: min(100%, 680px); box-sizing: border-box; color: #c4d5df; container-type: inline-size; font-variant-numeric: tabular-nums;}
+#auctioneer-page * {box-sizing: border-box;}
+#auctioneer-page [hidden] {display: none !important;}
+#auctioneer-page .auction-nav, #auctioneer-page h3 {background: #162730 url('/img/icons/5d82db8bdc8d0677b0c4ec6d71f538.gif') center top / 100% 100%; padding: 8px 12px; margin: 0;}
+#auctioneer-page .auction-nav {display: flex; flex-wrap: wrap; align-items: center; gap: 10px;}
+#auctioneer-page h2, #auctioneer-page h4 {font-size: 16px; margin: 0;}
+#auctioneer-page .auction-nav time {margin-left: auto;}
+#auctioneer-page a {color: #a5d8f4;}
+#auctioneer-page .auction-columns {display: grid; grid-template-columns: minmax(0,222px) minmax(0,1fr); gap: 6px;}
+#auctioneer-page section, #au-confirm {background: #121c24; border: 1px solid #40525e; padding: 10px; margin: 6px 0; min-width: 0; overflow-wrap: anywhere;}
+#auctioneer-page h3 {font-size: 14px; color: #e4edf1; margin: -10px -10px 10px;}
+#auctioneer-page p {margin: 8px 0;}
+#au-notice:empty {display: none;}
+#auctioneer-page figure {width: 140px; height: 140px; margin: 10px auto; position: relative; border: 2px solid #a4784b; background: #0a1015;}
+#auctioneer-page figure[data-tier="silver"] {border-color: #aab9c8;}
+#auctioneer-page figure[data-tier="gold"] {border-color: #e6be57;}
+#auctioneer-page figure img {width: 100%; height: 100%; object-fit: contain;}
+#auctioneer-page figcaption {position: absolute; right: 0; bottom: 0; background: #10171e; padding: 2px 5px;}
+#auctioneer-page dl {display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1fr); gap: 4px 10px; margin: 10px 0;}
+#auctioneer-page dd {text-align: right; color: #edf2f4; margin: 0;}
+#auctioneer-page button, #auctioneer-page select, #auctioneer-page input {font: inherit; max-width: 100%; color: #e1e9ef; background: #243640; border: 1px solid #536877; padding: 4px;}
+#auctioneer-page button {cursor: pointer;}
+#auctioneer-page :focus-visible {outline: 2px solid #e5c570; outline-offset: 2px;}
+#auctioneer-page button:disabled {opacity: .55; cursor: default;}
+#auctioneer-page .auction-primary {background: #355628; border-color: #7e9a61;}
+#auctioneer-page .auction-resource {display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 4px; margin: 10px 0; align-items: center;}
+#auctioneer-page .auction-resource small {grid-column: span 2; text-align: right;}
+#auctioneer-page .auction-resource [data-range] {grid-column: 1 / -1; width: 100%;}
+#auctioneer-page .auction-actions {display: flex; gap: 8px; justify-content: end; margin-top: 8px;}
+#au-source {width: 100%;}
+#auctioneer-page ul {list-style: none; padding: 0; margin: 6px 0;}
+#auctioneer-page li {padding: 5px 0; border-bottom: 1px solid #30414c; overflow-wrap: anywhere;}
+#au-items li {display: flex; align-items: center; gap: 8px; flex-wrap: wrap;}
+#au-items img {width: 48px; height: 48px; object-fit: contain;}
+#au-confirm {position: fixed; margin: auto; color: #dbe8ef; width: min(420px, 92vw); max-height: 80vh;}
+#au-confirm::backdrop {background: #0009;}
+@container (max-width: 650px) {
+    #auctioneer-page .auction-columns {grid-template-columns: minmax(0,1fr);}
+    #auctioneer-page figure {width: 80px; height: 80px; float: left; margin: 0 10px 6px 0;}
+    #au-facts {clear: both;}
+    #auctioneer-page .auction-resource [data-range] {display: none;}
+}
+@media (max-width: 700px) {
+    html:has(#auctioneer-page), body:has(#auctioneer-page) {overflow-x: clip;}
+    body:has(#auctioneer-page), body:has(#auctioneer-page) #pageContent,
+    body:has(#auctioneer-page) #middle, body:has(#auctioneer-page) #eventlistcomponent {
+        width: 100%; min-width: 0; max-width: 100%; margin: 0; padding: 0; float: none; position: static;
+    }
+    body:has(#auctioneer-page) :is(#top, #left, #right, #siteHeader, #siteFooter) {display: none;}
+    #auctioneer-page {float: none; margin: 0; min-width: 0; padding: 4px;}
+    #auctioneer-page :is(button,select,input) {min-height: 36px; font-size: 16px;}
+}

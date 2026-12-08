@@ -281,26 +281,13 @@
                             </td>
                             <td>
                             </td>
-                            <td class="normalmark">
-                                <span class="tooltipCustom " title="0">
-                                    0
+                            @foreach (['metal', 'crystal', 'deuterium', 'energy'] as $resource)
+                            <td class="{{ $production_total->items->{$resource}->get() > 0 ? 'undermark' : 'normalmark' }}">
+                                <span class="tooltipCustom" title="{{ $production_total->items->{$resource}->getFormattedFull() }}">
+                                    {{ $production_total->items->{$resource}->getFormattedLong() }}
                                 </span>
                             </td>
-                            <td class="normalmark">
-                                <span class="tooltipCustom " title="0">
-                                    0
-                                </span>
-                            </td>
-                            <td class="normalmark">
-                                <span class="tooltipCustom " title="0">
-                                    0
-                                </span>
-                            </td>
-                            <td class="normalmark">
-                                <span class="tooltipCustom " title="0">
-                                    0
-                                </span>
-                            </td>
+                            @endforeach
                             <td>
                             </td>
                         </tr>

@@ -3,6 +3,7 @@
         <!DOCTYPE html>
 <html lang="{{ app()->getLocale() }}">
 <head>
+    @yield('page-viewport')
     <!--
      ===========================================
        ____   _____                     __   __

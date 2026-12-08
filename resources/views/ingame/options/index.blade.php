@@ -388,7 +388,8 @@
                                             <div class="fieldwrapper">
                                                 <label class="styled textBeefy">{{ __('t_ingame.options.auctioneer_notifications') }}</label>
                                                 <div class="thefield">
-                                                    <input type="checkbox" checked="" name="auctioneerNotifications">
+                                                    <input type="hidden" name="auctioneerNotifications" value="0">
+                                                    <input type="checkbox" value="1" name="auctioneerNotifications" @checked($player->getUser()->auctioneer_notifications)>
                                                 </div>
                                             </div>
                                             <div class="fieldwrapper">

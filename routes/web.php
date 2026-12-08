@@ -9,6 +9,7 @@ use OGame\Http\Controllers\Admin\ServerAdministrationController;
 use OGame\Http\Controllers\Admin\ServerSettingsController as AdminServerSettingsController;
 use OGame\Http\Controllers\AllianceController;
 use OGame\Http\Controllers\AllianceDepotController;
+use OGame\Http\Controllers\AuctionController;
 use OGame\Http\Controllers\BuddiesController;
 use OGame\Http\Controllers\ChangeNickController;
 use OGame\Http\Controllers\CharacterClassController;
@@ -20,6 +21,7 @@ use OGame\Http\Controllers\FleetController;
 use OGame\Http\Controllers\FleetEventsController;
 use OGame\Http\Controllers\GalaxyController;
 use OGame\Http\Controllers\HighscoreController;
+use OGame\Http\Controllers\ImportExportController;
 use OGame\Http\Controllers\JumpGateController;
 use OGame\Http\Controllers\LanguageController;
 use OGame\Http\Controllers\MerchantController;
@@ -175,6 +177,21 @@ Route::middleware(['auth', 'banned', 'globalgame', 'locale', 'firstlogin'])->gro
 
     // Misc
     Route::get('/merchant', [MerchantController::class, 'index'])->name('merchant.index');
+    Route::prefix('/merchant/import-export')->name('import-export.')->controller(ImportExportController::class)->group(function () {
+        Route::get('/', 'index')->name('index');
+        Route::get('/state', 'state')->name('state');
+        Route::post('/today', 'today')->name('today');
+        Route::post('/offers/{offer}/{action}', 'transact')->whereNumber('offer')->whereIn('action', ['buy', 'reroll', 'claim'])->name('transact');
+        Route::get('/receipts/{requestId}', 'receipt')->whereUuid('requestId')->name('receipt');
+    });
+    Route::prefix('/merchant/auctioneer')->name('auction.')->controller(AuctionController::class)->group(function () {
+        Route::get('/', 'index')->name('index');
+        Route::get('/state', 'state')->name('state');
+        Route::post('/rounds/{round}/bids', 'bid')->whereNumber('round')->name('bid');
+        Route::get('/bids/{requestId}', 'receipt')->whereUuid('requestId')->name('receipt');
+        Route::get('/inventory', 'inventory')->name('inventory');
+        Route::post('/inventory/use', 'useItem')->name('use');
+    });
     Route::get('/merchant/resource-market', [MerchantController::class, 'resourceMarket'])->name('merchant.resource-market');
     Route::get('/merchant/market/{type}', [MerchantController::class, 'showMarket'])->name('merchant.market');
     Route::post('/merchant/call', [MerchantController::class, 'callMerchant'])->name('merchant.call');

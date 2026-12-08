@@ -1,0 +1,16 @@
+.import-export .ie-inventory {margin-inline-start:auto}
+.import-export #ie-source {display:block!important;visibility:visible!important;opacity:1!important;appearance:auto;position:static;width:100%;height:auto;min-height:32px;margin:4px 0}
+.import-export .ie-resource {display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:4px 8px;margin:12px 0}
+.import-export .ie-resource small {text-align:end}
+.import-export input {width:100%;min-width:0}
+.import-export .auction-actions {flex-wrap:wrap}
+.import-export #ie-notice:empty,.import-export #ie-previous:empty {display:none}
+.import-export #ie-box {display:grid;position:relative;width:100%;height:100%;place-items:center;color:#ac8051;background:#18242e url('/img/icons/74a35222a2588068a3b069bf82f8d1.jpg') -606px -235px no-repeat}
+.import-export [data-tier=silver] #ie-box {color:#c1d0dc}
+.import-export [data-tier=gold] #ie-box {color:#e1b85f}
+.import-export #ie-box::before {content:"";width:69%;height:46%;border:3px solid currentColor;border-radius:3px;background:repeating-linear-gradient(0deg,#24303a 0 4px,#35434b 5px 7px);box-shadow:inset 0 6px #51616a,inset 0 -5px #152027,2px 5px 5px #0a1018}
+.import-export #ie-box::after {content:"";position:absolute;width:39%;height:47%;border-inline:5px solid currentColor;background:linear-gradient(90deg,transparent 41%,#a1b2b7 41% 59%,transparent 59%) center 18%/100% 14% no-repeat}
+.import-export #ie-dialog {position:fixed;box-sizing:border-box;width:min(420px,92vw);max-height:80vh;margin:auto;padding:10px;color:#dbe8ef;background:#121c24;border:1px solid #526674;overflow:auto}
+.import-export #ie-dialog::backdrop {background:#0009}
+.import-export #ie-dialog h3 {margin:0}
+.import-export #ie-next {white-space:normal}

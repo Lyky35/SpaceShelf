@@ -133,7 +133,6 @@ class ResourcesController extends AbstractBuildingsController
             $production_without_class->add($productionindex->engineer);
             $production_without_class->add($productionindex->geologist);
             $production_without_class->add($productionindex->commanding_staff);
-            $production_without_class->add($productionindex->items);
 
             // Round the values
             $production_without_class->metal->set(ceil($production_without_class->metal->get()));

@@ -185,6 +185,9 @@ class OptionsController extends OGameController
      */
     public function save(Request $request, PlayerService $player): RedirectResponse
     {
+        if ($request->has('auctioneerNotifications')) {
+            $player->getUser()->forceFill(['auctioneer_notifications' => $request->boolean('auctioneerNotifications')])->save();
+        }
         // Define change handlers.
         $change_handlers = [
             'processChangeUsername',

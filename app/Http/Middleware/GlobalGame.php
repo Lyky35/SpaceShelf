@@ -41,6 +41,10 @@ class GlobalGame
             /** @var PlayerService $player */
             app()->instance(PlayerService::class, $player);
 
+            if ($request->routeIs('auction.state', 'auction.receipt', 'auction.inventory', 'import-export.state', 'import-export.receipt')) {
+                return $next($request);
+            }
+
             // Check if current planet change querystring parameter exists, if so, change current planet.
             if (!empty($request->query('cp'))) {
                 $player->setCurrentPlanetId((int)$request->query('cp'));

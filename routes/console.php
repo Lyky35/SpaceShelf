@@ -35,6 +35,14 @@ Schedule::command(GenerateHighscores::class)->dailyAt('00:00');
 Schedule::command(GenerateAllianceHighscores::class)->dailyAt('00:00');
 Schedule::command(GenerateHighscoreRanks::class)->dailyAt('00:00');
 
+// Auctioneer bidding/settlement and import/export cargo settlement run on a
+// one-minute cadence (fork-original, best-effort). These are independent of
+// the daily highscore snapshot above, which stays on its 00:00 cycle.
+Schedule::call(fn () => app(\OGame\Services\Auction\AuctionService::class)->tick())
+    ->name('auctioneer:tick')->everyMinute()->withoutOverlapping(5);
+Schedule::call(fn () => app(\OGame\Services\ImportExport\ImportExportService::class)->settleExpired())
+    ->name('import-export:claim')->everyMinute()->withoutOverlapping(5);
+
 // Daily snapshot of scores and ship stats for the overview timeline charts
 // One row per player per day, but refreshed every hour so today's graph
 // point tracks live scores during the day instead of freezing at whatever

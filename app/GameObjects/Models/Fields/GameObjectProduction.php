@@ -561,8 +561,13 @@ class GameObjectProduction
      */
     private function calculateItems(ProductionIndex $productionIndex): void
     {
-        // TODO: when items are added into the game
-        //   - do items affect officer bonuses? or any other bonuses?
+        foreach (['metal', 'crystal', 'deuterium'] as $resource) {
+            $mine = $productionIndex->mine->{$resource}->get();
+            if ($mine > 0) {
+                $base = $mine + $productionIndex->planet_slot->{$resource}->get();
+                $productionIndex->items->{$resource}->set(floor($base * $this->planetService->itemProductionPercent($resource) / 100));
+            }
+        }
     }
 
     /**

@@ -539,4 +539,14 @@ NOTE: The total strength of all participants compared to the total strength of d
         'subject' => 'Starter Aid',
         'body' => ':text',
     ],
+
+    // ------------------------
+    // Auctioneer settlement notice. AuctionNotice renders its own subject and
+    // body (event plus item link), so these strings only document the message
+    // parameters enforced by MessagesTest.
+    'auction_notice' => [
+        'from' => 'Auctioneer',
+        'subject' => 'Auction :event',
+        'body' => 'Lot :item (version :version): :event.',
+    ],
 ];
