@@ -4,6 +4,7 @@ namespace Tests\Feature\Bots;
 
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Date;
+use Illuminate\Support\Facades\DB;
 use OGame\Bots\Brain\BotBrain;
 use OGame\Bots\Brain\SnapshotBuilder;
 use OGame\Factories\PlanetServiceFactory;
@@ -505,6 +506,118 @@ class BotRecyclerPolicyTest extends IsolatedAccountTestCase
                 ->where('position_to', $coords->position)
                 ->count(),
             'A wave is already in the air; the moon does not ship a redundant second one.',
+        );
+    }
+
+    public function testResearchesRecyclerPrereqsAheadOfThePriorityList(): void
+    {
+        config(['bots.recycle.corps_target' => 2]);
+
+        $bot = $this->createBot('collector');
+        $player = $this->reloadPlayer($bot);
+        $home = $this->homePlanet($player);
+
+        // Lab 6 + energy 3 unlock shielding tech, energy 1 unlocks the
+        // combustion drive — and both prereqs sit one level short, so the
+        // nudge has work to do. The colony gates are open so the nudge is
+        // allowed to jump the queue; without it the expansion chain would
+        // still lead the research list.
+        $home->setObjectLevel(ObjectService::getObjectByMachineName('research_lab')->id, 6);
+        $player->setResearchLevel('energy_technology', 3);
+        $player->setResearchLevel('impulse_drive', 3);
+        $player->setResearchLevel('espionage_technology', 4);
+        $player->setResearchLevel('astrophysics', 1);
+        $player->setResearchLevel('combustion_drive', 5);
+        $player->setResearchLevel('shielding_technology', 1);
+        $home->addResources(new Resources(500_000, 500_000, 200_000, 0));
+
+        $this->playOnce($bot);
+
+        $queued = DB::table('research_queues')
+            ->where('planet_id', $home->getPlanetId())
+            ->where('processed', 0)
+            ->pluck('object_id')
+            ->all();
+
+        $combustionId = ObjectService::getResearchObjectByMachineName('combustion_drive')->id;
+        $impulseId = ObjectService::getResearchObjectByMachineName('impulse_drive')->id;
+
+        $this->assertContains(
+            $combustionId,
+            $queued,
+            'The salvage corps policy must pull the recycler prereqs to the front of the research list.'
+        );
+        $this->assertNotContains(
+            $impulseId,
+            $queued,
+            'The nudge outranks the expansion chain while prereqs are missing.'
+        );
+    }
+
+    public function testCorpsPolicyOffLeavesResearchListAlone(): void
+    {
+        // setUp pins corps_target to 0 — the nudge must stay out of the way.
+        $bot = $this->createBot('collector');
+        $player = $this->reloadPlayer($bot);
+        $home = $this->homePlanet($player);
+
+        $home->setObjectLevel(ObjectService::getObjectByMachineName('research_lab')->id, 6);
+        $player->setResearchLevel('energy_technology', 3);
+        $player->setResearchLevel('combustion_drive', 5);
+        $player->setResearchLevel('shielding_technology', 1);
+        $home->addResources(new Resources(500_000, 500_000, 200_000, 0));
+
+        $this->playOnce($bot);
+
+        $queued = DB::table('research_queues')
+            ->where('planet_id', $home->getPlanetId())
+            ->where('processed', 0)
+            ->pluck('object_id')
+            ->all();
+
+        $impulseId = ObjectService::getResearchObjectByMachineName('impulse_drive')->id;
+        $this->assertContains(
+            $impulseId,
+            $queued,
+            'Without the corps policy the expansion chain leads again.'
+        );
+    }
+
+    public function testPrereqsMetResumesTheNormalResearchList(): void
+    {
+        config(['bots.recycle.corps_target' => 2]);
+
+        // 'general' profile: the collector's aggression 0.3 scales the
+        // impulse cap down to its current level, which would skip the
+        // expansion chain for the wrong reason. General keeps it researchable.
+        $bot = $this->createBot('general');
+        $player = $this->reloadPlayer($bot);
+        $home = $this->homePlanet($player);
+
+        // Both prereqs already met and the colony gates open: the nudge must
+        // be a no-op and the expansion chain must keep leading.
+        $home->setObjectLevel(ObjectService::getObjectByMachineName('research_lab')->id, 6);
+        $player->setResearchLevel('energy_technology', 3);
+        $player->setResearchLevel('impulse_drive', 3);
+        $player->setResearchLevel('espionage_technology', 4);
+        $player->setResearchLevel('astrophysics', 1);
+        $player->setResearchLevel('combustion_drive', 6);
+        $player->setResearchLevel('shielding_technology', 2);
+        $home->addResources(new Resources(500_000, 500_000, 200_000, 0));
+
+        $this->playOnce($bot);
+
+        $queued = DB::table('research_queues')
+            ->where('planet_id', $home->getPlanetId())
+            ->where('processed', 0)
+            ->pluck('object_id')
+            ->all();
+
+        $impulseId = ObjectService::getResearchObjectByMachineName('impulse_drive')->id;
+        $this->assertContains(
+            $impulseId,
+            $queued,
+            'Once the prereqs are met the expansion chain leads again.'
         );
     }
 }

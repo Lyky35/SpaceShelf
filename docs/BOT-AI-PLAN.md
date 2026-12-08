@@ -188,6 +188,14 @@ player behaves):**
   (impulse → hyperdrive → propulsion → laser/ion/plasma) with per-personality bias;
   astrophysics keeps pace with colonisation ambitions; espionage to the level of the
   strongest local rival (spy counter-chance).
+- Recycler-prereq nudge: once the colony gates (impulse 3, espionage 4,
+  astrophysics 1) are open and `recycle.corps_target` is above zero, the research
+  brain pulls the recycler's research requirements (combustion drive + shielding
+  technology, levels read from the unit definition) to the front of the list —
+  otherwise the standing corps dice rolls forever against a ship nobody can
+  build, because the priority list parks shielding behind ~100 levels of
+  economy tech. Met, unmet-lab or unaffordable prereqs fall through to the
+  normal list; until the colony gates open the expansion chain keeps the lead.
 - Fleet/defense policy: maintain a standing fleet sized to `threat × wealth`;
   offense ships (cruisers/battlecruisers) vs defense (heavy/plasma) split per
   personality; never spend below a reserve floor (20 % of stockpile).

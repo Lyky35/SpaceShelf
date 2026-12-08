@@ -9,6 +9,7 @@ use Illuminate\Support\Facades\DB;
 use OGame\Bots\Personality;
 use OGame\Enums\Officer;
 use OGame\Enums\StarterAidReward;
+use OGame\GameObjects\Models\Enums\GameObjectType;
 use OGame\GameObjects\Models\Units\UnitCollection;
 use OGame\Models\BattleReport;
 use OGame\Models\BuildingQueue;
@@ -448,6 +449,17 @@ final class UtilityBrain implements BotBrain
      */
     private function buildResearch(PlayerService $player, PlanetService $planet, Personality $personality): int
     {
+        // The salvage corps is only as good as the tech behind it: once the
+        // colony gates are open and the standing-corps policy is active, the
+        // recycler's research prerequisites come first — the way a human
+        // salvage player researches the ships they actually want. Prerequisites
+        // that are already met, not researchable yet (fresh labs) or
+        // unaffordable fall through to the normal priority list below.
+        $prereqActions = $this->queueResearchPrereqs($player, $planet);
+        if ($prereqActions > 0) {
+            return $prereqActions;
+        }
+
         /** @var array<int, string> $priority */
         $priority = config('bots.research.priority', []);
         /** @var array<string, int> $caps */
@@ -487,6 +499,92 @@ final class UtilityBrain implements BotBrain
         }
 
         return 0;
+    }
+
+    /**
+     * Queue one level of a recycler research prerequisite while the standing
+     * salvage corps is configured (bots.recycle.corps_target > 0). Without
+     * this the corps dice rolls forever against a ship nobody can build: the
+     * priority list parks shielding technology behind ~100 research levels of
+     * economy tech, so a whole bot population can sit at shielding 0 while
+     * the recycle policy runs. The expansion chain still leads until its
+     * colony gates (impulse 3, espionage 4, astrophysics 1) are open — a
+     * bot without colonies has nowhere to send its salvage corps anyway.
+     * Prerequisites that are already met, not researchable yet (fresh labs)
+     * or unaffordable fall through to the normal priority list below.
+     * Returns 1 when an order was queued, 0 otherwise.
+     */
+    private function queueResearchPrereqs(PlayerService $player, PlanetService $planet): int
+    {
+        if ((int) config('bots.recycle.corps_target', 0) <= 0) {
+            return 0;
+        }
+
+        // Colony gates first: see BotResearchUnlockTest. Until the chain
+        // that opens colony slots is researched, the normal list keeps lead.
+        $gates = [
+            'impulse_drive' => 3,
+            'espionage_technology' => 4,
+            'astrophysics' => 1,
+        ];
+        foreach ($gates as $machineName => $level) {
+            if ($player->getResearchLevel($machineName) < $level) {
+                return 0;
+            }
+        }
+
+        foreach ($this->recyclerResearchPrereqs() as $machineName => $level) {
+            $currentLevel = $player->getResearchLevel($machineName);
+            if ($currentLevel >= $level) {
+                continue;
+            }
+
+            if (!ObjectService::objectRequirementsMetWithQueue($machineName, $currentLevel + 1, $planet)) {
+                continue;
+            }
+
+            if (!$this->isAffordable($planet, $machineName, withReserve: false)) {
+                continue;
+            }
+
+            try {
+                $this->researchQueueService->add(
+                    $player,
+                    $planet,
+                    ObjectService::getObjectByMachineName($machineName)->id
+                );
+
+                return 1;
+            } catch (Exception) {
+                // Lab full or race on requirements — try the next prerequisite.
+                continue;
+            }
+        }
+
+        return 0;
+    }
+
+    /**
+     * The recycler's research-type requirements as machine name => required
+     * level, read from the unit definition so the nudge tracks vanilla
+     * requirement changes. Building requirements (the shipyard) belong to the
+     * structures brain, not to research.
+     *
+     * @return array<string, int>
+     */
+    private function recyclerResearchPrereqs(): array
+    {
+        $prereqs = [];
+
+        foreach (ObjectService::getUnitObjectByMachineName('recycler')->requirements as $requirement) {
+            $object = ObjectService::getObjectByMachineName($requirement->object_machine_name);
+
+            if ($object->type === GameObjectType::Research) {
+                $prereqs[$requirement->object_machine_name] = $requirement->level;
+            }
+        }
+
+        return $prereqs;
     }
 
     /**
