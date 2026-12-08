@@ -224,6 +224,11 @@
                         });
                 });
 
+                // Initial page load: the server renders the message window
+                // oldest-first, so jump to the bottom once to show the latest
+                // messages. The poller below re-pins to the bottom on refresh.
+                chatList.scrollTop = chatList.scrollHeight;
+
                 setInterval(publicChatPoll, 20000);
             })();
         </script>
