@@ -18,10 +18,11 @@ use Tests\IsolatedAccountTestCase;
 /**
  * Auction house policy: bots are casual bidders. One stable interest roll per
  * item decides whether an account shows up at all, a showing account always
- * bids the smallest amount that would take the lead, and no bid ever commits
- * more than the configured slice of the combined stockpile. Baseline dice are
- * pinned off in setUp (participation_chance 0); each bidding test opts the die
- * back in, so the interest roll never decides a test by accident.
+ * bids the smallest amount that would take the lead, no bid ever commits more
+ * than the configured slice of the combined stockpile, and no account buys
+ * more than once per calendar day. Baseline dice are pinned off in setUp
+ * (participation_chance 0); each bidding test opts the die back in, so the
+ * interest roll never decides a test by accident.
  */
 class BotAuctionPolicyTest extends IsolatedAccountTestCase
 {
@@ -33,6 +34,8 @@ class BotAuctionPolicyTest extends IsolatedAccountTestCase
             // Dice off by default: the bot only bids when a test opts in.
             'bots.auctioneer.participation_chance' => 0.0,
             'bots.auctioneer.resource_cap' => 0.25,
+            // The daily cap stays pinned at the shipped default.
+            'bots.auctioneer.max_bids_per_day' => 1,
         ]);
     }
 
@@ -246,5 +249,47 @@ class BotAuctionPolicyTest extends IsolatedAccountTestCase
         $this->assertNotNull($bid);
         $this->assertSame(6000, (int) $bid->delta_points);
         $this->assertSame(6000, (int) $bid->personal_total_after);
+    }
+
+    public function testBotPlacesAtMostOneBidPerDay(): void
+    {
+        config(['bots.auctioneer.participation_chance' => 1.0]);
+
+        $bot = $this->createBot();
+        $player = $this->reloadPlayer($bot);
+        $home = $player->planets->first();
+        $this->assertNotNull($home);
+        $home->addResources(new Resources(100000, 0, 0, 0));
+
+        $roundId = $this->openRound(5000);
+
+        // First visit of the day: the bot buys the item at the opening price.
+        $this->playOnce($bot);
+        $this->assertSame(1, $this->bidCount($roundId, $bot->user_id));
+
+        // A rival takes the lead, so the bot would happily climb again —
+        // except it already bought once today.
+        $rival = User::factory()->create();
+        DB::table('auction_bids')->insert([
+            'round_id' => $roundId,
+            'seq' => 2,
+            'user_id' => $rival->id,
+            'request_id' => (string) Str::uuid(),
+            'payload_hash' => str_repeat('b', 64),
+            'delta_points' => 1000,
+            'personal_total_after' => 6000,
+            'accepted_at' => (int) now()->timestamp,
+        ]);
+        DB::table('auction_rounds')->where('id', $roundId)
+            ->update(['highest_points' => 6000, 'bid_count' => 2]);
+
+        $this->playOnce($bot);
+
+        $this->assertSame(
+            1,
+            $this->bidCount($roundId, $bot->user_id),
+            'The daily cap holds: one purchase per calendar day, however tempting the next round is.',
+        );
+        $this->assertDatabaseHas('auction_rounds', ['id' => $roundId, 'highest_points' => 6000, 'bid_count' => 2]);
     }
 }

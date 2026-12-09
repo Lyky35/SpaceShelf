@@ -194,7 +194,8 @@ return [
     // mechanic): the universe's hourly item auctions. Bots are casual about
     // them — one interest roll per item decides whether an account shows up
     // at all, and a showing account always bids the smallest amount that
-    // would take the lead, never more than a slice of its stockpile.
+    // would take the lead, never more than a slice of its stockpile, and at
+    // most `max_bids_per_day` times per calendar day.
     'auctioneer' => [
         // Master switch for the auction policy.
         'enabled' => true,
@@ -208,6 +209,23 @@ return [
         // metal/crystal/deuterium (priced with the auction's own weights);
         // bids that would break the cap are skipped.
         'resource_cap' => 0.25,
+
+        // At most this many bids per calendar day: a bot that already won
+        // something today sits out the rest of the day's rounds.
+        'max_bids_per_day' => 1,
+    ],
+
+    // Item usage (fork-original, best-effort — NOT a documented upstream
+    // mechanic): auction winnings would otherwise pile up unused, so the
+    // inventory policy spends them the way an active player would. Resource
+    // boosters go on the bot's best production planet; queue robots (kraken,
+    // detroid, newtron) are only spent when the matching queue is at least
+    // as long as the robot's reduction, so a 6-hour robot is never burned on
+    // a 30-minute job. A robot with no matching queue — nothing being built,
+    // researched or produced there — simply waits in the inventory.
+    'inventory' => [
+        // Master switch for the inventory policy.
+        'enabled' => true,
     ],
 
     //

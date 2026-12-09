@@ -40,7 +40,8 @@ use Throwable;
  * mine harvesting, inter-planet resource transports, debris recycling and —
  * through WarPolicy — fleet saving, espionage scouting and loot raids, plus
  * a deep space expedition loop with Pathfinder debris salvage through
- * ExpeditionPolicy.
+ * ExpeditionPolicy, hourly auction-house participation through AuctionPolicy
+ * and the spending of auction winnings through InventoryPolicy.
  *
  * Heuristics encode the classic OGame ratio rules (mine mix, power coverage,
  * 1:10 robot-factory pacing, storage vs. mine trade-off) and are tunable via
@@ -129,6 +130,7 @@ final class UtilityBrain implements BotBrain
         private WarPolicy $warPolicy,
         private ExpeditionPolicy $expeditionPolicy,
         private AuctionPolicy $auctionPolicy,
+        private InventoryPolicy $inventoryPolicy,
     ) {
     }
 
@@ -147,8 +149,14 @@ final class UtilityBrain implements BotBrain
         // The auction house comes before construction: bidding needs liquid
         // resources, and the build queues later in the visit would only lock
         // them away. The policy decides on its own whether the round is worth
-        // a bid (one interest roll per item, minimum bid, capped budget).
+        // a bid (one interest roll per item, minimum bid, capped budget, at
+        // most one purchase per day).
         $actions += $this->auctionPolicy->conduct($snapshot, $personality);
+
+        // Auction winnings are spent before construction too: a booster lifts
+        // the production stats the rest of the visit computes with, and a
+        // queue robot used now frees room for the orders queued below.
+        $actions += $this->inventoryPolicy->conduct($snapshot, $personality);
 
         foreach ($snapshot->planets as $planet) {
             $actions += $this->buildStructures($planet, $personality);

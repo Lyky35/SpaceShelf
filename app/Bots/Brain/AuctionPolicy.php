@@ -2,6 +2,7 @@
 
 namespace OGame\Bots\Brain;
 
+use Illuminate\Support\Facades\Date;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use OGame\Bots\Personality;
@@ -19,8 +20,10 @@ use Throwable;
  * for the whole round — and only `participation_chance` of the population
  * comes back with money. When a bot does want an item it always bids the
  * smallest amount that would take the lead (the opening price, or the
- * standing high plus one increment when it was outbid), and it never puts
- * more than `resource_cap` of its combined stockpile into the bid.
+ * standing high plus one increment when it was outbid), it never puts more
+ * than `resource_cap` of its combined stockpile into the bid, and it buys at
+ * most `max_bids_per_day` times per calendar day, so even a hot streak never
+ * turns into an addiction.
  *
  * Payment is spread over the bot's planets and moons and priced with the
  * auction's own metal/crystal/deuterium weightings; the allocation is
@@ -81,6 +84,12 @@ final class AuctionPolicy
         }
 
         if (!$this->wants($uid, $roundId)) {
+            return 0;
+        }
+
+        // Daily cap: a bot that already bought something today sits out the
+        // rest of the day's rounds, however tempting the next item is.
+        if (!$this->mayBidToday($uid)) {
             return 0;
         }
 
@@ -177,6 +186,26 @@ final class AuctionPolicy
         $bucket = crc32($uid . ':' . $roundId) % 10000;
 
         return $bucket < (int) round($chance * 10000);
+    }
+
+    /**
+     * Whether the account still has bid budget left for today. Counts the
+     * bids accepted since the start of the current calendar day, so a busy
+     * auction evening still costs a bot at most `max_bids_per_day` purchases.
+     */
+    private function mayBidToday(int $uid): bool
+    {
+        $max = (int) config('bots.auctioneer.max_bids_per_day', 1);
+        if ($max <= 0) {
+            return false;
+        }
+
+        $dayStart = (int) Date::now()->startOfDay()->timestamp;
+
+        return DB::table('auction_bids')
+            ->where('user_id', $uid)
+            ->where('accepted_at', '>=', $dayStart)
+            ->count() < $max;
     }
 
     /**
