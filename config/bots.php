@@ -190,6 +190,26 @@ return [
         'batch_size' => 10,
     ],
 
+    // Auctioneer (fork-original, best-effort — NOT a documented upstream
+    // mechanic): the universe's hourly item auctions. Bots are casual about
+    // them — one interest roll per item decides whether an account shows up
+    // at all, and a showing account always bids the smallest amount that
+    // would take the lead, never more than a slice of its stockpile.
+    'auctioneer' => [
+        // Master switch for the auction policy.
+        'enabled' => true,
+
+        // Chance a bot wants a given item. Rolled once per (bot, item) and
+        // stable for the whole round, so this is the share of the population
+        // that chases each auction — not a per-heartbeat roll.
+        'participation_chance' => 0.10,
+
+        // A bid never commits more than this fraction of the bot's combined
+        // metal/crystal/deuterium (priced with the auction's own weights);
+        // bids that would break the cap are skipped.
+        'resource_cap' => 0.25,
+    ],
+
     //
     // War & espionage AI (phase 3, docs/BOT-AI-PLAN.md §5).
     //

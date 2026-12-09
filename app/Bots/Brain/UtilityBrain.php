@@ -128,6 +128,7 @@ final class UtilityBrain implements BotBrain
         private DirectiveService $directiveService,
         private WarPolicy $warPolicy,
         private ExpeditionPolicy $expeditionPolicy,
+        private AuctionPolicy $auctionPolicy,
     ) {
     }
 
@@ -142,6 +143,12 @@ final class UtilityBrain implements BotBrain
         // Collect all pending rewards first, like an active player's first login
         // action, so their resources and Dark Matter are usable this heartbeat.
         $actions += $this->claimRewards($player);
+
+        // The auction house comes before construction: bidding needs liquid
+        // resources, and the build queues later in the visit would only lock
+        // them away. The policy decides on its own whether the round is worth
+        // a bid (one interest roll per item, minimum bid, capped budget).
+        $actions += $this->auctionPolicy->conduct($snapshot, $personality);
 
         foreach ($snapshot->planets as $planet) {
             $actions += $this->buildStructures($planet, $personality);
