@@ -698,6 +698,12 @@ return [
         // consider the fusion reactor as the parallel power candidate.
         'fusion_min_solar_level' => 8,
 
+        // From this solar plant level on, the power grid is considered sorted
+        // and the build order shifts to the infrastructure trio (robot
+        // factory, shipyard, research lab) while they are below their pacing
+        // targets — economy drops to second priority. 0 disables the shift.
+        'infrastructure_solar_level' => 17,
+
         // Maximum number of buildings/research/units a bot queues per visit.
         'build_actions_per_visit' => 3,
 

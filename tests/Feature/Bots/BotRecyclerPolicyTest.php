@@ -668,13 +668,14 @@ class BotRecyclerPolicyTest extends IsolatedAccountTestCase
         $home = $this->homePlanet($player);
 
         // Same lab shortfall as the positive test, but the colony gates are
-        // shut (impulse drive 0): the corps program waits for colonies, so
+        // shut (impulse drive 0) and every research line stays below the
+        // level-5 discipline floor: the corps program waits for colonies, so
         // the lab keeps its highest-research pacing — lab 3 suffices for
-        // research lines in the single digits — and no lab order goes in.
+        // single-digit lines — and no lab order goes in.
         $home->setObjectLevel(ObjectService::getObjectByMachineName('research_lab')->id, 3);
         $home->setObjectLevel(ObjectService::getObjectByMachineName('solar_plant')->id, 6);
         $player->setResearchLevel('energy_technology', 3);
-        $player->setResearchLevel('combustion_drive', 6);
+        $player->setResearchLevel('combustion_drive', 4);
         $home->addResources(new Resources(500_000, 500_000, 200_000, 0));
 
         $this->playOnce($bot);

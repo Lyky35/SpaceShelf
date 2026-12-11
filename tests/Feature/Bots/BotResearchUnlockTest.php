@@ -112,6 +112,207 @@ class BotResearchUnlockTest extends IsolatedAccountTestCase
     }
 
     /**
+     * Research discipline: once any research line reaches level 5, the next
+     * level needs research lab 6 territory, so the bot stops scheduling new
+     * research and builds the lab up first. Solar plant 17 keeps the planet
+     * off the power-shortage candidate filter so the lab candidate is visible.
+     */
+    public function testAnyResearchAtFiveParksTheLabBeforeMoreResearch(): void
+    {
+        config(['bots.recycle.corps_target' => 0]);
+
+        $this->assertSame(0, Artisan::call('spaceshelf:bot:create', ['--count' => 1, '--profile' => 'collector']));
+
+        $bot = Bot::orderByDesc('id')->firstOrFail();
+
+        /** @var PlayerServiceFactory $playerServiceFactory */
+        $playerServiceFactory = resolve(PlayerServiceFactory::class);
+        $player = $playerServiceFactory->make($bot->user_id, true);
+        $home = $player->planets->first();
+        $this->assertNotNull($home);
+
+        // Laser 5 puts the player over the discipline threshold; the lab sits
+        // one level short of the floor it keeps.
+        $home->setObjectLevel(ObjectService::getObjectByMachineName('research_lab')->id, 5);
+        $home->setObjectLevel(ObjectService::getObjectByMachineName('solar_plant')->id, 17);
+        $player->setResearchLevel('laser_technology', 5);
+        $home->addResources(new Resources(500_000, 500_000, 200_000, 0));
+
+        Bus::dispatchSync(new BotHeartbeatJob($bot->id));
+
+        $queuedResearch = DB::table('research_queues')
+            ->where('planet_id', $home->getPlanetId())
+            ->where('processed', 0)
+            ->count();
+        $this->assertSame(0, $queuedResearch, 'No new research while the lab lags the discipline floor.');
+
+        $queuedBuilds = DB::table('building_queues')
+            ->where('planet_id', $home->getPlanetId())
+            ->where('processed', 0)
+            ->pluck('object_id')
+            ->all();
+
+        $this->assertContains(
+            ObjectService::getObjectByMachineName('research_lab')->id,
+            $queuedBuilds,
+            'A research line at level 5 must lift the research lab to 6 before more research is scheduled.'
+        );
+    }
+
+    /**
+     * The same discipline one tier up: any research line at level 7 keeps the
+     * lab at 8, and no new research is scheduled while it lags.
+     */
+    public function testAnyResearchAtSevenParksTheLabAtEight(): void
+    {
+        config(['bots.recycle.corps_target' => 0]);
+
+        $this->assertSame(0, Artisan::call('spaceshelf:bot:create', ['--count' => 1, '--profile' => 'collector']));
+
+        $bot = Bot::orderByDesc('id')->firstOrFail();
+
+        /** @var PlayerServiceFactory $playerServiceFactory */
+        $playerServiceFactory = resolve(PlayerServiceFactory::class);
+        $player = $playerServiceFactory->make($bot->user_id, true);
+        $home = $player->planets->first();
+        $this->assertNotNull($home);
+
+        $home->setObjectLevel(ObjectService::getObjectByMachineName('research_lab')->id, 7);
+        $home->setObjectLevel(ObjectService::getObjectByMachineName('solar_plant')->id, 17);
+        $player->setResearchLevel('combustion_drive', 7);
+        $home->addResources(new Resources(500_000, 500_000, 200_000, 0));
+
+        Bus::dispatchSync(new BotHeartbeatJob($bot->id));
+
+        $queuedResearch = DB::table('research_queues')
+            ->where('planet_id', $home->getPlanetId())
+            ->where('processed', 0)
+            ->count();
+        $this->assertSame(0, $queuedResearch, 'No new research while the lab lags the level-7 discipline floor.');
+
+        $queuedBuilds = DB::table('building_queues')
+            ->where('planet_id', $home->getPlanetId())
+            ->where('processed', 0)
+            ->pluck('object_id')
+            ->all();
+
+        $this->assertContains(
+            ObjectService::getObjectByMachineName('research_lab')->id,
+            $queuedBuilds,
+            'A research line at level 7 must lift the research lab to 8 before more research is scheduled.'
+        );
+    }
+
+    /**
+     * The pause is an errand, not a stall: once the lab meets the floor, the
+     * research list leads again on the very next visit.
+     */
+    public function testLabFloorMetResumesTheResearchList(): void
+    {
+        config(['bots.recycle.corps_target' => 0]);
+
+        $this->assertSame(0, Artisan::call('spaceshelf:bot:create', ['--count' => 1, '--profile' => 'collector']));
+
+        $bot = Bot::orderByDesc('id')->firstOrFail();
+
+        /** @var PlayerServiceFactory $playerServiceFactory */
+        $playerServiceFactory = resolve(PlayerServiceFactory::class);
+        $player = $playerServiceFactory->make($bot->user_id, true);
+        $home = $player->planets->first();
+        $this->assertNotNull($home);
+
+        // Laser 5 with the lab already at 6: the floor is met, so the
+        // expansion chain (impulse drive over energy 1) must be queued again.
+        $home->setObjectLevel(ObjectService::getObjectByMachineName('research_lab')->id, 6);
+        $home->setObjectLevel(ObjectService::getObjectByMachineName('solar_plant')->id, 17);
+        $player->setResearchLevel('laser_technology', 5);
+        $player->setResearchLevel('energy_technology', 1);
+        $home->addResources(new Resources(500_000, 500_000, 200_000, 0));
+
+        Bus::dispatchSync(new BotHeartbeatJob($bot->id));
+
+        $queued = DB::table('research_queues')
+            ->where('planet_id', $home->getPlanetId())
+            ->where('processed', 0)
+            ->pluck('object_id')
+            ->all();
+
+        $this->assertNotEmpty($queued, 'Meeting the lab floor must resume the research list immediately.');
+    }
+
+    /**
+     * Infrastructure priority: once the power grid is sorted past the
+     * configured solar level, the robot factory, shipyard and research lab
+     * outrank the economy lines — the mines only get a slot once the trio is
+     * standing.
+     */
+    public function testSortedPowerGridPrioritisesTheInfrastructureTrio(): void
+    {
+        config(['bots.recycle.corps_target' => 0]);
+
+        $this->assertSame(0, Artisan::call('spaceshelf:bot:create', ['--count' => 1, '--profile' => 'collector']));
+
+        $bot = Bot::orderByDesc('id')->firstOrFail();
+
+        /** @var PlayerServiceFactory $playerServiceFactory */
+        $playerServiceFactory = resolve(PlayerServiceFactory::class);
+        $player = $playerServiceFactory->make($bot->user_id, true);
+        $home = $player->planets->first();
+        $this->assertNotNull($home);
+
+        // Sorted power grid (solar past the configured infrastructure
+        // threshold), 30 mine levels behind it, and the trio all below their
+        // pacing targets: robot factory wants 3 (30/10), the shipyard trails
+        // the robot factory — and stands on its robot factory 2 requirement —
+        // the lab trails the pacing formula.
+        $home->setObjectLevel(ObjectService::getObjectByMachineName('solar_plant')->id, 18);
+        $home->setObjectLevel(ObjectService::getObjectByMachineName('metal_mine')->id, 15);
+        $home->setObjectLevel(ObjectService::getObjectByMachineName('crystal_mine')->id, 15);
+        $home->setObjectLevel(ObjectService::getObjectByMachineName('robot_factory')->id, 2);
+        $home->setObjectLevel(ObjectService::getObjectByMachineName('shipyard')->id, 0);
+        $home->setObjectLevel(ObjectService::getObjectByMachineName('research_lab')->id, 0);
+        $home->addResources(new Resources(5_000_000, 5_000_000, 2_000_000, 0));
+        $home->update();
+
+        Bus::dispatchSync(new BotHeartbeatJob($bot->id));
+
+        $queued = DB::table('building_queues')
+            ->where('planet_id', $home->getPlanetId())
+            ->where('processed', 0)
+            ->pluck('object_id')
+            ->all();
+
+        $machineNames = array_map(
+            fn (int $objectId): string => ObjectService::getObjectById($objectId)->machine_name,
+            $queued
+        );
+
+        // The trio and nothing else: every candidate the visit queues must be
+        // infrastructure. The economy line tops out around 207 with wobble,
+        // the trio floor sits at 318, so a single mine in the queue would mean
+        // the priority shift did not take. (Which of the three wins a slot is
+        // wobble — each loop iteration redraws it, and levels stand still
+        // until the queue finishes, so one visit can repeat a member.)
+        $this->assertNotEmpty($queued, 'The sorted power grid must queue the infrastructure trio.');
+
+        foreach ($machineNames as $machineName) {
+            $this->assertContains(
+                $machineName,
+                ['robot_factory', 'shipyard', 'research_lab'],
+                sprintf('Only infrastructure may hold a queue slot; "%s" is economy.', $machineName)
+            );
+        }
+
+        foreach (['metal_mine', 'crystal_mine', 'deuterium_synthesizer'] as $mine) {
+            $this->assertNotContains(
+                ObjectService::getObjectByMachineName($mine)->id,
+                $queued,
+                sprintf('The economy (%s) drops to second priority behind the infrastructure trio.', $mine)
+            );
+        }
+    }
+
+    /**
      * Assert that no personality cap can sink the expansion chain below its
      * object prerequisites: colony ships and astrophysics both require
      * impulse drive 3, astrophysics also requires espionage 4.

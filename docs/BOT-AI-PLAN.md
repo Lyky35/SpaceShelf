@@ -196,11 +196,27 @@ player behaves):**
   build, because the priority list parks shielding behind ~100 levels of
   economy tech. Met, unmet-lab or unaffordable prereqs fall through to the
   normal list; until the colony gates open the expansion chain keeps the lead.
-- Recycler lab floor: the same gates + corps target lift the structures brain's
-  research-lab pacing — the lab is built up to the highest lab requirement among
-  the recycler's still-missing research prereqs (shielding technology sits behind
-  lab 6, which the highest-research pacing never asks for), so the nudge's
-  "unmet-lab" fall-through resolves into a real build order instead of a dead end.
+- Research-discipline lab floor: once any research line reaches level 5 the lab
+  is kept at 6, and once any line reaches level 7 it is kept at 8 — while the lab
+  lags the floor no additional research is scheduled, and the structures brain
+  prices the lab above every economy candidate (the mine targets are absolute
+  shares summing to 4.0, so a lone metal mine scores up to ~280; the floor sits
+  at 350, below the missile-silo one-off at 1000). A player who wants to keep
+  researching never lets the lab lag the tech; the pause is a short errand, not
+  a stall — the research list leads again the visit the floor is met.
+- Recycler lab floor: the same gates + corps target lift the lab to the highest
+  lab requirement among the recycler's still-missing research prereqs (shielding
+  technology sits behind lab 6, which the highest-research pacing never asks
+  for), stacked on top of the discipline floor, so the nudge's "unmet-lab"
+  fall-through resolves into a real build order instead of a dead end.
+- Infrastructure priority: once a planet's solar plant passes
+  `economy.infrastructure_solar_level` (17) the power grid is considered sorted
+  and the build order shifts to the infrastructure trio — robot factory,
+  shipyard, research lab — while they sit below their pacing targets; economy
+  drops to second priority. The red power bar still wins everything (the
+  power-shortage filter keeps only solar/fusion candidates), and the trio is
+  wobble-priced like the other floors, so which member takes a slot varies
+  visit to visit.
 - Fleet/defense policy: maintain a standing fleet sized to `threat × wealth`;
   offense ships (cruisers/battlecruisers) vs defense (heavy/plasma) split per
   personality; never spend below a reserve floor (20 % of stockpile).

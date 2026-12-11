@@ -119,6 +119,19 @@ final class UtilityBrain implements BotBrain
         'rocket_launcher',
     ];
 
+    /**
+     * Score floor for the "priority build" candidates: the research lab while
+     * a lab-floor rule binds it (research discipline, salvage corps), and the
+     * infrastructure trio — robot factory, shipyard, research lab — once the
+     * power grid is sorted past `bots.economy.infrastructure_solar_level`.
+     * Priced above every economy candidate — the mine targets are absolute
+     * shares summing to 4.0, so a lone metal mine scores up to ~280 (wobble
+     * included ~305) and storage peaks near 100 — but below the missile-silo
+     * one-off detour (1000). Priority errands first, economy second, silo
+     * whenever.
+     */
+    private const PRIORITY_BUILD_SCORE = 350.0;
+
     public function __construct(
         private BuildingQueueService $buildingQueueService,
         private ResearchQueueService $researchQueueService,
@@ -365,6 +378,15 @@ final class UtilityBrain implements BotBrain
             }
         }
 
+        // Infrastructure priority: once the power grid is sorted past the
+        // configured solar level, the build order shifts from digging mines
+        // to the factory trio that carries the fleet and the research — the
+        // economy drops to second priority while those lines are still below
+        // their pacing targets.
+        $infraSolarLevel = (int) config('bots.economy.infrastructure_solar_level', 17);
+        $infraPriority = $infraSolarLevel > 0
+            && $planet->getObjectLevel('solar_plant') >= $infraSolarLevel;
+
         // Robot factory pacing: roughly one robot factory level per N mine
         // levels keeps construction speed growing with the economy.
         $sumMineLevels = array_sum(
@@ -374,7 +396,9 @@ final class UtilityBrain implements BotBrain
         $neededRobotFactory = intdiv($sumMineLevels, $ratio);
 
         if ($neededRobotFactory > $planet->getObjectLevel('robot_factory')) {
-            $score['robot_factory'] = 55.0;
+            $score['robot_factory'] = $infraPriority
+                ? max($score['robot_factory'] ?? 0.0, self::PRIORITY_BUILD_SCORE)
+                : 55.0;
         }
 
         // Nano factory trails the robot factory by ~10 levels.
@@ -386,7 +410,9 @@ final class UtilityBrain implements BotBrain
         // Shipyard keeps pace with the robot factory: without it the bot can
         // never build colony ships or a fleet.
         if ($planet->getObjectLevel('shipyard') < $planet->getObjectLevel('robot_factory')) {
-            $score['shipyard'] = 45.0;
+            $score['shipyard'] = $infraPriority
+                ? max($score['shipyard'] ?? 0.0, self::PRIORITY_BUILD_SCORE)
+                : 45.0;
         }
 
         // Bunker-class personalities raise the shipyard to the ion-cannon tier
@@ -395,7 +421,7 @@ final class UtilityBrain implements BotBrain
             $personality->defenseBias >= $this->defenseMinBias()
             && $planet->getObjectLevel('shipyard') < 4
         ) {
-            $score['shipyard'] = max($score['shipyard'] ?? 0.0, 50.0);
+            $score['shipyard'] = max($score['shipyard'] ?? 0.0, $infraPriority ? self::PRIORITY_BUILD_SCORE : 50.0);
         }
 
         // Defensive worlds want an ABM stock, and the missile silo is both
@@ -428,36 +454,38 @@ final class UtilityBrain implements BotBrain
         }
 
         // Research lab must keep pace with the player's highest research so
-        // research queue slots never stall the research line.
+        // research queue slots never stall the research line. Two floors bind
+        // it harder: the research-discipline floor (any line at level 5 keeps
+        // the lab at 6, any line at level 7 keeps it at 8 — see
+        // researchLabFloor) and, for gated bots running the standing salvage
+        // corps, the lab the recycler's research prereqs sit behind (shielding
+        // technology: lab 6).
         $player = $planet->getPlayer();
         if ($player !== null) {
+            $labLevel = $planet->getObjectLevel('research_lab');
             $neededLabLevel = 1 + intdiv($this->highestResearchLevel($player), 3);
-            if ($planet->getObjectLevel('research_lab') < $neededLabLevel) {
-                $score['research_lab'] = 60.0;
-            }
 
-            // Salvage corps pacing: the standing-corps policy wants
-            // recyclers, and the recycler's research prereqs sit behind the
-            // lab — shielding technology 2 needs lab 6, a level the
-            // highest-research pacing above never asks for (bot research
-            // lines top out around the high single digits). A human salvage
-            // player keeps the lab ahead of the tech their ships actually
-            // need, so the corps target lifts the lab floor until every
-            // missing research prereq is researchable. Priced above every
-            // economy candidate — the mine targets are absolute shares summing
-            // to 4, so a metal mine alone scores up to ~280 — but below the
-            // missile-silo detour, this being the same kind of one-off
-            // "unlock the ship I actually want" errand. Gated on the colony
-            // gates like the research nudge itself (queueResearchPrereqs).
+            $labFloor = $this->researchLabFloor($player);
+
             if (
                 (int) config('bots.recycle.corps_target', 0) > 0 &&
                 $this->colonyGatesOpen($player)
             ) {
-                $corpsLabTarget = $this->corpsResearchLabTarget($player);
+                $labFloor = max($labFloor, $this->corpsResearchLabTarget($player));
+            }
 
-                if ($planet->getObjectLevel('research_lab') < $corpsLabTarget) {
-                    $score['research_lab'] = max($score['research_lab'] ?? 0.0, 350.0);
-                }
+            if ($labLevel < $labFloor) {
+                // A player who wants to keep researching (or to field the
+                // salvage corps) keeps the lab a step ahead of the tech they
+                // actually need — and buildResearch() pauses new research
+                // orders while the floor binds, so this errand has to win the
+                // queue slot over the economy line.
+                $score['research_lab'] = max($score['research_lab'] ?? 0.0, self::PRIORITY_BUILD_SCORE);
+            } elseif ($labLevel < $neededLabLevel) {
+                $score['research_lab'] = max(
+                    $score['research_lab'] ?? 0.0,
+                    $infraPriority ? self::PRIORITY_BUILD_SCORE : 60.0
+                );
             }
         }
 
@@ -484,10 +512,23 @@ final class UtilityBrain implements BotBrain
     }
 
     /**
-     * Queue the first viable research item for the player.
+     * Queue the first viable research item for the player — unless the
+     * research-discipline lab floor binds first (see researchLabFloor).
      */
     private function buildResearch(PlayerService $player, PlanetService $planet, Personality $personality): int
     {
+        // Research discipline: a line at level 5 keeps the lab at 6, a line at
+        // level 7 keeps it at 8. While the lab lags the floor, no additional
+        // research is scheduled — the player builds the lab the next level of
+        // research needs first. The structures brain prices the lab above the
+        // economy while the floor binds, so the pause is a short errand, never
+        // a stall.
+        $labFloor = $this->researchLabFloor($player);
+
+        if ($labFloor > 0 && $planet->getObjectLevel('research_lab') < $labFloor) {
+            return 0;
+        }
+
         // The salvage corps is only as good as the tech behind it: once the
         // colony gates are open and the standing-corps policy is active, the
         // recycler's research prerequisites come first — the way a human
@@ -667,6 +708,31 @@ final class UtilityBrain implements BotBrain
         }
 
         return $target;
+    }
+
+    /**
+     * The research-discipline lab floor: a research line at level 5 keeps the
+     * lab at 6, a line at level 7 keeps it at 8 — the lab stays a step ahead
+     * of the research that needs it, the way a player who wants to keep
+     * researching never lets the lab lag behind. buildResearch() pauses new
+     * research orders while the floor binds, and structureCandidateOrder()
+     * prices the lab above the economy line until it is met. Zero below the
+     * first threshold; the pacing formula and the salvage corps floor stack
+     * on top of it.
+     */
+    private function researchLabFloor(PlayerService $player): int
+    {
+        $highest = $this->highestResearchLevel($player);
+
+        if ($highest >= 7) {
+            return 8;
+        }
+
+        if ($highest >= 5) {
+            return 6;
+        }
+
+        return 0;
     }
 
     /**
