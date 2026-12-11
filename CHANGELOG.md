@@ -1,3 +1,54 @@
+0.17.6
+======
+December 11, 2026
+
+Features
+--------
+* Ion technology grants cruisers and ion cannons +1% attack per level
+  (fork-original balance tweak, best-effort, NOT documented upstream):
+  mirrors the laser-tower/laser-tech rule, stacks with the weapon
+  technology bonus through the same property path, and both battle
+  engines pick it up — display, PHP and Rust combat included.
+* Plasma technology grants bombers and plasma turrets +1% attack per
+  level: the same rule as the ion tweak, for the plasma tier.
+
+Bots
+----
+* Bots join the hourly auctioneer (fork-original, best-effort): a 10%
+  participation roll per item decides who shows up for a round, a
+  showing account always bids the minimum amount that takes the lead,
+  and no bid commits more than 25% of the bot's stockpile.
+* Bots spend what they win at the auction house: resource boosters go
+  on the best production planet, queue robots are only spent when the
+  matching queue is at least as long as the robot's reduction (a
+  6-hour robot is never burned on a 30-minute job), and a bot bids at
+  most once per calendar day.
+* Salvage corps bots lift the research-lab floor until the recycler
+  shielding prereq is researchable — a fix for a hard dead end:
+  shielding 2 sits behind lab 6, but the highest-research lab pacing
+  only ever asked for lab 3, so the whole bot population sat at zero
+  recyclers. The nudge's shielding orders failed their requirement
+  check and the corps trickle queued recycler builds the engine
+  silently rejected, visit after visit. The lab now climbs to the
+  highest lab requirement among the recycler's still-missing prereqs,
+  priced above the economy line while it binds.
+* Research discipline: a research line at level 5 keeps the lab at 6,
+  a line at level 7 keeps it at 8. While the lab lags the floor no
+  additional research is scheduled and the lab wins queue slots over
+  the economy line; the visit the floor is met, the research list
+  leads again.
+* Infrastructure priority: once a planet's solar plant passes level
+  17 the power grid counts as sorted and the build order shifts to the
+  infrastructure trio — robot factory, shipyard, research lab — while
+  they sit below their pacing targets; economy drops to second
+  priority. The red power bar still wins everything.
+* Infrastructure maturity: once robot factory, shipyard and research
+  lab all reach level 9 the trio stops being a priority build —
+  further levels drop back to plain pacing scores — and the visit
+  flips: research, fleet and defense run before the economy structures
+  and claim the stockpile first (queued orders charge at queue time).
+  The infrastructure is standing; the fleet is not.
+
 0.17.5
 ======
 December 08, 2026
