@@ -10,6 +10,7 @@ use OGame\Factories\PlayerServiceFactory;
 use OGame\Jobs\BotHeartbeatJob;
 use OGame\Models\Bot;
 use OGame\Models\Resources;
+use OGame\Services\DirectiveService;
 use OGame\Services\ObjectService;
 use Tests\IsolatedAccountTestCase;
 
@@ -310,6 +311,196 @@ class BotResearchUnlockTest extends IsolatedAccountTestCase
                 sprintf('The economy (%s) drops to second priority behind the infrastructure trio.', $mine)
             );
         }
+    }
+
+    /**
+     * Infrastructure maturity: once the trio — robot factory, shipyard and
+     * research lab — all stand at the configured level, the shipyard errand
+     * (robot factory above shipyard) loses its priority price and the
+     * economy line takes the first queue slot instead. The demoted shipyard
+     * falls below storage and the deuterium line and loses its slot entirely.
+     */
+    public function testMatureInfrastructureHandsTheFirstSlotToTheEconomy(): void
+    {
+        config(['bots.recycle.corps_target' => 0]);
+
+        $this->assertSame(0, Artisan::call('spaceshelf:bot:create', ['--count' => 1, '--profile' => 'collector']));
+
+        $bot = Bot::orderByDesc('id')->firstOrFail();
+
+        /** @var PlayerServiceFactory $playerServiceFactory */
+        $playerServiceFactory = resolve(PlayerServiceFactory::class);
+        $player = $playerServiceFactory->make($bot->user_id, true);
+        $home = $player->planets->first();
+        $this->assertNotNull($home);
+
+        // Mature trio (lab 9, robot factory 9, shipyard 9) with the robot
+        // factory still above the shipyard, so the shipyard errand exists to
+        // be demoted. Two bootstrapped mines keep the metal line furthest
+        // under its share and top-scoring among the economy candidates.
+        $home->setObjectLevel(ObjectService::getObjectByMachineName('research_lab')->id, 9);
+        $home->setObjectLevel(ObjectService::getObjectByMachineName('robot_factory')->id, 9);
+        $home->setObjectLevel(ObjectService::getObjectByMachineName('shipyard')->id, 9);
+        $home->setObjectLevel(ObjectService::getObjectByMachineName('solar_plant')->id, 17);
+        $home->setObjectLevel(ObjectService::getObjectByMachineName('metal_mine')->id, 1);
+        $home->setObjectLevel(ObjectService::getObjectByMachineName('crystal_mine')->id, 1);
+        $home->addResources(new Resources(10_000_000, 10_000_000, 2_000_000, 0));
+        $home->update();
+
+        Bus::dispatchSync(new BotHeartbeatJob($bot->id));
+
+        $queued = DB::table('building_queues')
+            ->where('planet_id', $home->getPlanetId())
+            ->where('processed', 0)
+            ->orderBy('id')
+            ->pluck('object_id')
+            ->all();
+
+        $this->assertNotEmpty($queued, 'The mature planet must keep building something.');
+        $this->assertSame(
+            ObjectService::getObjectByMachineName('metal_mine')->id,
+            $queued[0],
+            'A mature planet leads with its economy; the shipyard errand is no longer a priority build.'
+        );
+        $this->assertNotContains(
+            ObjectService::getObjectByMachineName('shipyard')->id,
+            $queued,
+            'The demoted shipyard loses its queue slot to the economy and storage lines.'
+        );
+    }
+
+    /**
+     * The maturity gate's other side: one level short of maturity the trio
+     * boost still binds, and the very same shipyard errand takes the first
+     * queue slot over the economy.
+     */
+    public function testImmatureInfrastructureStillTakesTheFirstSlot(): void
+    {
+        config(['bots.recycle.corps_target' => 0]);
+
+        $this->assertSame(0, Artisan::call('spaceshelf:bot:create', ['--count' => 1, '--profile' => 'collector']));
+
+        $bot = Bot::orderByDesc('id')->firstOrFail();
+
+        /** @var PlayerServiceFactory $playerServiceFactory */
+        $playerServiceFactory = resolve(PlayerServiceFactory::class);
+        $player = $playerServiceFactory->make($bot->user_id, true);
+        $home = $player->planets->first();
+        $this->assertNotNull($home);
+
+        // Identical planet, but the shipyard sits at 8 — one level short of
+        // the maturity level — while the robot factory stays above it.
+        $home->setObjectLevel(ObjectService::getObjectByMachineName('research_lab')->id, 9);
+        $home->setObjectLevel(ObjectService::getObjectByMachineName('robot_factory')->id, 9);
+        $home->setObjectLevel(ObjectService::getObjectByMachineName('shipyard')->id, 8);
+        $home->setObjectLevel(ObjectService::getObjectByMachineName('solar_plant')->id, 17);
+        $home->setObjectLevel(ObjectService::getObjectByMachineName('metal_mine')->id, 1);
+        $home->setObjectLevel(ObjectService::getObjectByMachineName('crystal_mine')->id, 1);
+        $home->addResources(new Resources(10_000_000, 10_000_000, 2_000_000, 0));
+        $home->update();
+
+        Bus::dispatchSync(new BotHeartbeatJob($bot->id));
+
+        $queued = DB::table('building_queues')
+            ->where('planet_id', $home->getPlanetId())
+            ->where('processed', 0)
+            ->orderBy('id')
+            ->pluck('object_id')
+            ->all();
+
+        $this->assertSame(
+            ObjectService::getObjectByMachineName('shipyard')->id,
+            $queued[0],
+            'One level short of maturity the shipyard errand still outranks the economy.'
+        );
+    }
+
+    /**
+     * Queued orders charge at queue time, so the phase order is the priority
+     * order: on a mature planet the research claims the stockpile before the
+     * economy structures do. The stockpile is set to exactly the impulse
+     * drive price plus half a metal mine's price — enough for exactly one of
+     * the two, never both — so whichever phase runs first is the one that
+     * ends up in a queue.
+     */
+    public function testMaturePlanetRunsResearchBeforeTheEconomyStructures(): void
+    {
+        config([
+            'bots.recycle.corps_target' => 0,
+            // Keep the visit's spend down to research versus economy: the
+            // general profile builds no planetary defense, and the cargo and
+            // fleet-mix targets go to zero so nothing else claims the
+            // stockpile ahead of the phases under test.
+            'bots.transport.small_cargo_target_per_planet' => 0,
+            'bots.transport.large_cargo_target_home' => 0,
+            'bots.transport.large_cargo_target_colony' => 0,
+            'bots.military.unit_value_base' => 0,
+        ]);
+
+        $this->assertSame(0, Artisan::call('spaceshelf:bot:create', ['--count' => 1, '--profile' => 'general']));
+
+        $bot = Bot::orderByDesc('id')->firstOrFail();
+
+        /** @var PlayerServiceFactory $playerServiceFactory */
+        $playerServiceFactory = resolve(PlayerServiceFactory::class);
+        $player = $playerServiceFactory->make($bot->user_id, true);
+        $home = $player->planets->first();
+        $this->assertNotNull($home);
+
+        // Mature trio with the grid sorted, and energy tech 1 so the impulse
+        // drive sits researchable at the front of the priority list.
+        $home->setObjectLevel(ObjectService::getObjectByMachineName('research_lab')->id, 9);
+        $home->setObjectLevel(ObjectService::getObjectByMachineName('robot_factory')->id, 9);
+        $home->setObjectLevel(ObjectService::getObjectByMachineName('shipyard')->id, 9);
+        $home->setObjectLevel(ObjectService::getObjectByMachineName('solar_plant')->id, 17);
+        $player->setResearchLevel('energy_technology', 1);
+
+        // Claim the directive rewards the artificial levels completed before
+        // the experiment starts: the brain claims them at visit time too, and
+        // an uncontrolled grant mid-visit would break the exact-stockpile
+        // arithmetic below. Day-1 starter aid stays locked.
+        $directiveService = resolve(DirectiveService::class);
+        foreach (array_keys($directiveService->getChapters()) as $chapterId) {
+            $directiveService->claimAll($player, $chapterId);
+            $directiveService->claimAll($player, $chapterId);
+        }
+
+        $impulse = ObjectService::getObjectRawPrice('impulse_drive', 1);
+        $mine = ObjectService::getObjectRawPrice('metal_mine', 1);
+
+        DB::table('planets')
+            ->where('id', $home->getPlanetId())
+            ->update([
+                'metal' => (int) $impulse->metal->get() + intdiv((int) $mine->metal->get(), 2),
+                'crystal' => (int) $impulse->crystal->get() + intdiv((int) $mine->crystal->get(), 2),
+                'deuterium' => (int) $impulse->deuterium->get(),
+            ]);
+
+        Bus::dispatchSync(new BotHeartbeatJob($bot->id));
+
+        $queuedResearch = DB::table('research_queues')
+            ->where('planet_id', $home->getPlanetId())
+            ->where('processed', 0)
+            ->pluck('object_id')
+            ->all();
+
+        $this->assertContains(
+            ObjectService::getResearchObjectByMachineName('impulse_drive')->id,
+            $queuedResearch,
+            'Research claims the stockpile first on a mature planet.'
+        );
+
+        $queuedBuilds = DB::table('building_queues')
+            ->where('planet_id', $home->getPlanetId())
+            ->where('processed', 0)
+            ->pluck('object_id')
+            ->all();
+
+        $this->assertNotContains(
+            ObjectService::getObjectByMachineName('metal_mine')->id,
+            $queuedBuilds,
+            'The economy structures wait for the fleet, defense and research spend.'
+        );
     }
 
     /**

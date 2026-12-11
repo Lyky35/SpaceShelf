@@ -704,6 +704,13 @@ return [
         // targets — economy drops to second priority. 0 disables the shift.
         'infrastructure_solar_level' => 17,
 
+        // Once robot factory, shipyard and research lab all reach this level
+        // on a planet, the trio stops being prioritised: the fleet, defense
+        // and research phases claim the stockpile first and the economy
+        // structures follow, with further trio levels back at plain pacing
+        // scores. 0 disables the hand-off.
+        'infrastructure_maturity_level' => 9,
+
         // Maximum number of buildings/research/units a bot queues per visit.
         'build_actions_per_visit' => 3,
 

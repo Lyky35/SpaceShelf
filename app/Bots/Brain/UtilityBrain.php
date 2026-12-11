@@ -123,12 +123,14 @@ final class UtilityBrain implements BotBrain
      * Score floor for the "priority build" candidates: the research lab while
      * a lab-floor rule binds it (research discipline, salvage corps), and the
      * infrastructure trio — robot factory, shipyard, research lab — once the
-     * power grid is sorted past `bots.economy.infrastructure_solar_level`.
+     * power grid is sorted past `bots.economy.infrastructure_solar_level` and
+     * before the trio reaches `bots.economy.infrastructure_maturity_level`.
      * Priced above every economy candidate — the mine targets are absolute
      * shares summing to 4.0, so a lone metal mine scores up to ~280 (wobble
      * included ~305) and storage peaks near 100 — but below the missile-silo
      * one-off detour (1000). Priority errands first, economy second, silo
-     * whenever.
+     * whenever; at maturity the trio drops out and fleet, defense and
+     * research take the planet's visit instead.
      */
     private const PRIORITY_BUILD_SCORE = 350.0;
 
@@ -172,6 +174,23 @@ final class UtilityBrain implements BotBrain
         $actions += $this->inventoryPolicy->conduct($snapshot, $personality);
 
         foreach ($snapshot->planets as $planet) {
+            // Queued orders charge at queue time, so the phase order is the
+            // priority order. A planet whose infrastructure trio — robot
+            // factory, shipyard, research lab — has reached the maturity
+            // level runs fleet, defense and research first and lets the
+            // economy structures claim what is left: the infrastructure is
+            // standing, the fleet is not. Growing planets keep building
+            // infrastructure first, the way they always did.
+            if ($this->infrastructureMature($planet)) {
+                $actions += $this->buildResearch($player, $planet, $personality);
+                $actions += $this->buildUnits($snapshot, $planet, $personality);
+                $actions += $this->buildDefense($planet, $personality);
+                $actions += $this->buildIgmStock($planet, $personality);
+                $actions += $this->buildStructures($planet, $personality);
+
+                continue;
+            }
+
             $actions += $this->buildStructures($planet, $personality);
             $actions += $this->buildResearch($player, $planet, $personality);
             $actions += $this->buildUnits($snapshot, $planet, $personality);
@@ -382,9 +401,13 @@ final class UtilityBrain implements BotBrain
         // configured solar level, the build order shifts from digging mines
         // to the factory trio that carries the fleet and the research — the
         // economy drops to second priority while those lines are still below
-        // their pacing targets.
+        // their pacing targets. Once the trio itself reaches the maturity
+        // level the shift ends: the infrastructure stands, play() hands the
+        // stockpile to fleet, defense and research, and further trio levels
+        // drop back to plain pacing scores.
         $infraSolarLevel = (int) config('bots.economy.infrastructure_solar_level', 17);
         $infraPriority = $infraSolarLevel > 0
+            && !$this->infrastructureMature($planet)
             && $planet->getObjectLevel('solar_plant') >= $infraSolarLevel;
 
         // Robot factory pacing: roughly one robot factory level per N mine
@@ -708,6 +731,25 @@ final class UtilityBrain implements BotBrain
         }
 
         return $target;
+    }
+
+    /**
+     * True when the infrastructure trio — robot factory, shipyard and
+     * research lab — has reached the configured maturity level on this
+     * planet. Past that point the trio stops being a priority build:
+     * structureCandidateOrder() drops it back to plain pacing scores, and
+     * play() runs the fleet, defense and research phases before the economy
+     * structures claim the stockpile. Zero or below disables the hand-off
+     * entirely.
+     */
+    private function infrastructureMature(PlanetService $planet): bool
+    {
+        $level = (int) config('bots.economy.infrastructure_maturity_level', 9);
+
+        return $level > 0
+            && $planet->getObjectLevel('robot_factory') >= $level
+            && $planet->getObjectLevel('shipyard') >= $level
+            && $planet->getObjectLevel('research_lab') >= $level;
     }
 
     /**

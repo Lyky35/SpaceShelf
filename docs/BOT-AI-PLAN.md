@@ -217,6 +217,12 @@ player behaves):**
   power-shortage filter keeps only solar/fusion candidates), and the trio is
   wobble-priced like the other floors, so which member takes a slot varies
   visit to visit.
+- Infrastructure maturity: once robot factory, shipyard and research lab all
+  reach `economy.infrastructure_maturity_level` (9), the trio stops being a
+  priority build — further levels drop back to plain pacing scores — and the
+  visit flips: research, fleet and defense run before the structures phase, so
+  they claim the stockpile first (queued orders charge at queue time) and the
+  economy takes what is left. The infrastructure is standing; the fleet is not.
 - Fleet/defense policy: maintain a standing fleet sized to `threat × wealth`;
   offense ships (cruisers/battlecruisers) vs defense (heavy/plasma) split per
   personality; never spend below a reserve floor (20 % of stockpile).
