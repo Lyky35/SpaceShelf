@@ -435,6 +435,30 @@ final class UtilityBrain implements BotBrain
             if ($planet->getObjectLevel('research_lab') < $neededLabLevel) {
                 $score['research_lab'] = 60.0;
             }
+
+            // Salvage corps pacing: the standing-corps policy wants
+            // recyclers, and the recycler's research prereqs sit behind the
+            // lab — shielding technology 2 needs lab 6, a level the
+            // highest-research pacing above never asks for (bot research
+            // lines top out around the high single digits). A human salvage
+            // player keeps the lab ahead of the tech their ships actually
+            // need, so the corps target lifts the lab floor until every
+            // missing research prereq is researchable. Priced above every
+            // economy candidate — the mine targets are absolute shares summing
+            // to 4, so a metal mine alone scores up to ~280 — but below the
+            // missile-silo detour, this being the same kind of one-off
+            // "unlock the ship I actually want" errand. Gated on the colony
+            // gates like the research nudge itself (queueResearchPrereqs).
+            if (
+                (int) config('bots.recycle.corps_target', 0) > 0 &&
+                $this->colonyGatesOpen($player)
+            ) {
+                $corpsLabTarget = $this->corpsResearchLabTarget($player);
+
+                if ($planet->getObjectLevel('research_lab') < $corpsLabTarget) {
+                    $score['research_lab'] = max($score['research_lab'] ?? 0.0, 350.0);
+                }
+            }
         }
 
         if ($powerShortage) {
@@ -537,15 +561,8 @@ final class UtilityBrain implements BotBrain
 
         // Colony gates first: see BotResearchUnlockTest. Until the chain
         // that opens colony slots is researched, the normal list keeps lead.
-        $gates = [
-            'impulse_drive' => 3,
-            'espionage_technology' => 4,
-            'astrophysics' => 1,
-        ];
-        foreach ($gates as $machineName => $level) {
-            if ($player->getResearchLevel($machineName) < $level) {
-                return 0;
-            }
+        if (!$this->colonyGatesOpen($player)) {
+            return 0;
         }
 
         foreach ($this->recyclerResearchPrereqs() as $machineName => $level) {
@@ -600,6 +617,56 @@ final class UtilityBrain implements BotBrain
         }
 
         return $prereqs;
+    }
+
+    /**
+     * The colony gates — the research chain that opens colony slots
+     * (impulse drive 3, espionage 4, astrophysics 1). The whole salvage
+     * corps program waits for them: a bot without colonies has nowhere to
+     * send its corps anyway, and the lab floor only lifts for gated bots.
+     */
+    private function colonyGatesOpen(PlayerService $player): bool
+    {
+        /** @var array<string, int> $gates */
+        $gates = [
+            'impulse_drive' => 3,
+            'espionage_technology' => 4,
+            'astrophysics' => 1,
+        ];
+
+        foreach ($gates as $machineName => $level) {
+            if ($player->getResearchLevel($machineName) < $level) {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    /**
+     * The research lab level the standing salvage corps needs before the
+     * recycler's research prerequisites can be researched at all: the
+     * highest lab requirement among the prereqs still missing. Shielding
+     * technology (lab 6) is the binding one; combustion drive (lab 1)
+     * never is. Zero when every prereq is already met.
+     */
+    private function corpsResearchLabTarget(PlayerService $player): int
+    {
+        $target = 0;
+
+        foreach ($this->recyclerResearchPrereqs() as $machineName => $level) {
+            if ($player->getResearchLevel($machineName) >= $level) {
+                continue;
+            }
+
+            foreach (ObjectService::getObjectByMachineName($machineName)->requirements as $requirement) {
+                if ($requirement->object_machine_name === 'research_lab') {
+                    $target = max($target, (int) $requirement->level);
+                }
+            }
+        }
+
+        return $target;
     }
 
     /**

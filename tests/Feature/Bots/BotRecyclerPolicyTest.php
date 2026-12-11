@@ -620,4 +620,75 @@ class BotRecyclerPolicyTest extends IsolatedAccountTestCase
             'Once the prereqs are met the expansion chain leads again.'
         );
     }
+
+    public function testCorpsPolicyRaisesTheLabFloorForTheShieldingPrereq(): void
+    {
+        config(['bots.recycle.corps_target' => 2]);
+
+        $bot = $this->createBot('collector');
+        $player = $this->reloadPlayer($bot);
+        $home = $this->homePlanet($player);
+
+        // Colony gates open, combustion and energy met — but the lab sits
+        // at 3 and shielding 2 needs lab 6. The highest-research pacing
+        // never asks for a lab this high, so without the corps floor the
+        // prereq nudge would fall through forever and no recycler could
+        // ever be built. Solar plant set high so the power-shortage filter
+        // cannot mask the lab candidate.
+        $home->setObjectLevel(ObjectService::getObjectByMachineName('research_lab')->id, 3);
+        $home->setObjectLevel(ObjectService::getObjectByMachineName('solar_plant')->id, 6);
+        $player->setResearchLevel('energy_technology', 3);
+        $player->setResearchLevel('impulse_drive', 3);
+        $player->setResearchLevel('espionage_technology', 4);
+        $player->setResearchLevel('astrophysics', 1);
+        $player->setResearchLevel('combustion_drive', 6);
+        $home->addResources(new Resources(500_000, 500_000, 200_000, 0));
+
+        $this->playOnce($bot);
+
+        $queued = DB::table('building_queues')
+            ->where('planet_id', $home->getPlanetId())
+            ->where('processed', 0)
+            ->pluck('object_id')
+            ->all();
+
+        $this->assertContains(
+            ObjectService::getObjectByMachineName('research_lab')->id,
+            $queued,
+            'The salvage corps lifts the lab floor until the shielding prereq is researchable.'
+        );
+    }
+
+    public function testCorpsLabFloorWaitsForTheColonyGates(): void
+    {
+        config(['bots.recycle.corps_target' => 2]);
+
+        $bot = $this->createBot('collector');
+        $player = $this->reloadPlayer($bot);
+        $home = $this->homePlanet($player);
+
+        // Same lab shortfall as the positive test, but the colony gates are
+        // shut (impulse drive 0): the corps program waits for colonies, so
+        // the lab keeps its highest-research pacing — lab 3 suffices for
+        // research lines in the single digits — and no lab order goes in.
+        $home->setObjectLevel(ObjectService::getObjectByMachineName('research_lab')->id, 3);
+        $home->setObjectLevel(ObjectService::getObjectByMachineName('solar_plant')->id, 6);
+        $player->setResearchLevel('energy_technology', 3);
+        $player->setResearchLevel('combustion_drive', 6);
+        $home->addResources(new Resources(500_000, 500_000, 200_000, 0));
+
+        $this->playOnce($bot);
+
+        $queued = DB::table('building_queues')
+            ->where('planet_id', $home->getPlanetId())
+            ->where('processed', 0)
+            ->pluck('object_id')
+            ->all();
+
+        $this->assertNotContains(
+            ObjectService::getObjectByMachineName('research_lab')->id,
+            $queued,
+            'Without the colony gates the salvage corps does not lift the lab floor.'
+        );
+    }
 }

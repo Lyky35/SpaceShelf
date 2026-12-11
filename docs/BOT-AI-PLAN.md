@@ -196,6 +196,11 @@ player behaves):**
   build, because the priority list parks shielding behind ~100 levels of
   economy tech. Met, unmet-lab or unaffordable prereqs fall through to the
   normal list; until the colony gates open the expansion chain keeps the lead.
+- Recycler lab floor: the same gates + corps target lift the structures brain's
+  research-lab pacing — the lab is built up to the highest lab requirement among
+  the recycler's still-missing research prereqs (shielding technology sits behind
+  lab 6, which the highest-research pacing never asks for), so the nudge's
+  "unmet-lab" fall-through resolves into a real build order instead of a dead end.
 - Fleet/defense policy: maintain a standing fleet sized to `threat × wealth`;
   offense ships (cruisers/battlecruisers) vs defense (heavy/plasma) split per
   personality; never spend below a reserve floor (20 % of stockpile).
