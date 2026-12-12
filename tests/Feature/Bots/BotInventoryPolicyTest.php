@@ -4,6 +4,7 @@ namespace Tests\Feature\Bots;
 
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\DB;
+use LogicException;
 use OGame\Bots\Brain\InventoryPolicy;
 use OGame\Bots\Brain\SnapshotBuilder;
 use OGame\Factories\PlayerServiceFactory;
@@ -107,6 +108,7 @@ class BotInventoryPolicyTest extends IsolatedAccountTestCase
                 'metal' => $planet->getMetalProductionPerSecond(),
                 'crystal' => $planet->getCrystalProductionPerSecond(),
                 'deuterium' => $planet->getDeuteriumProductionPerSecond(),
+                default => throw new LogicException('Unknown resource: ' . $resource),
             };
             if ($rate > $bestRate) {
                 $bestRate = $rate;
