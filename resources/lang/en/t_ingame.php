@@ -1604,6 +1604,8 @@ return [
         'debris_defense'               => 'Defensive structures in debris fields:',
         'debris_deuterium'             => 'Deuterium in debris fields:',
         'debris_ships'                 => 'Destroyed ships in debris fields:',
+        'defense_repair'               => 'Defense repair rate:',
+        'defense_repair_desc'          => 'Chance each destroyed defense is rebuilt for free after a battle (vanilla: 70%). A defending Engineer officer lifts the rate by half the remaining gap, so 70% becomes 85%. Defenses destroyed by interplanetary missiles are never repaired.',
         'dev_add_dm'                   => 'Add / subtract dark matter for player at coordinates:',
         'dev_add_resources'            => 'Add / subtract resources at coordinates:',
         'dev_add_units'                => 'Add X of unit to current planet:',

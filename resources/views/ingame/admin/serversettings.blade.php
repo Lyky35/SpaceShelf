@@ -245,6 +245,20 @@
                                 </div>
                             </div>
                             <div class="fieldwrapper">
+                                <label class="styled textBeefy">{{ __('t_ingame.admin.defense_repair') }}</label>
+                                <div class="thefield">
+                                    <select name="defense_repair_rate" class="w130" data-value="{{ $defense_repair_rate }}">
+                                        <option value="0"{{ $defense_repair_rate == 0 ? ' selected' : '' }}>0%</option>
+                                        <option value="30"{{ $defense_repair_rate == 30 ? ' selected' : '' }}>30%</option>
+                                        <option value="50"{{ $defense_repair_rate == 50 ? ' selected' : '' }}>50%</option>
+                                        <option value="70"{{ $defense_repair_rate == 70 ? ' selected' : '' }}>70%</option>
+                                        <option value="85"{{ $defense_repair_rate == 85 ? ' selected' : '' }}>85%</option>
+                                        <option value="100"{{ $defense_repair_rate == 100 ? ' selected' : '' }}>100%</option>
+                                    </select>
+                                </div>
+                                <div class="smallFont">{{ __('t_ingame.admin.defense_repair_desc') }}</div>
+                            </div>
+                            <div class="fieldwrapper">
                                 <label class="styled textBeefy">{{ __('t_ingame.admin.wreck_min_resources') }}</label>
                                 <div class="thefield">
                                     <input type="text" pattern="[0-9]*" class="textInput w100 textCenter textBeefy" value="{{ $wreck_field_min_resources_loss }}" size="10" name="wreck_field_min_resources_loss">
