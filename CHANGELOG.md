@@ -1,3 +1,33 @@
+0.17.7
+======
+December 14, 2026
+
+Features
+--------
+* Defense repair rate becomes an admin-setting knob (fork-original,
+  best-effort, NOT documented upstream): the post-battle chance each
+  destroyed defense rebuilds for free — vanilla 70%, lifted to 85% when
+  the defending planet owner has an Engineer officer — was only
+  settable through the settings table, with no admin field, seeder or
+  config default anywhere. It now sits on the admin server-settings
+  page next to the debris-field rates (0/30/50/70/85/100%), and writes
+  are clamped into 0..100. A wild 100% had silently restored every
+  destroyed defense after every battle, so attacks appeared to destroy
+  nothing.
+
+Bug Fixes
+---------
+* Parked ACS Defend fleets no longer duplicate when they intercept an
+  espionage or moon destruction wave: the battle handler spawned a
+  full-load return mission per interception wave without deactivating
+  the parked mission, so every later spy wave added another return row
+  and each return landed its own copy of the fleet. A live incident
+  duplicated a 1,376-light-fighter fleet 8x onto a single planet and
+  inflated the military highscore with the in-transit copies. The
+  interception now updates the parked mission's unit counts and
+  proportional resources in place, and the hold-expiry arrival creates
+  the single official return.
+
 0.17.6
 ======
 December 11, 2026
