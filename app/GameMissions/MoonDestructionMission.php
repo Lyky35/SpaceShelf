@@ -206,8 +206,42 @@ class MoonDestructionMission extends GameMission
                             'coordinates' => $coordinates,
                         ]);
                     } else {
-                        // Fleet survived - create return mission with surviving units
-                        $this->startReturn($defendMission, new Resources(0, 0, 0, 0), $fleetResult->unitsResult);
+                        // Fleet survived - update the outbound ACS defend mission with the
+                        // post-battle unit counts and proportional resources. The fleet keeps
+                        // holding at the target planet/moon until its hold time expires, at
+                        // which point AcsDefendMission::processArrival() creates the single
+                        // return (rerouted to the parent planet when the moon is gone).
+                        //
+                        // We deliberately do NOT call startReturn() here: the parked mission
+                        // stays the defender for every later battle wave at this coordinate,
+                        // and a return row per wave would let each return land its own full
+                        // copy of the fleet (ship duplication). AttackMission::processArrival()
+                        // handles surviving ACS defend fleets the same way.
+                        $fleetOwner = $this->playerServiceFactory->make($fleetResult->ownerId);
+                        $originalUnits = $this->fleetMissionService->getFleetUnits($defendMission);
+                        $originalCargoCapacity = $originalUnits->getTotalCargoCapacity($fleetOwner);
+                        $remainingCargoCapacity = $fleetResult->unitsResult->getTotalCargoCapacity($fleetOwner);
+
+                        $survivalRate = $originalCargoCapacity > 0
+                            ? $remainingCargoCapacity / $originalCargoCapacity
+                            : 0;
+
+                        // Zero out all ship columns first (covers ship types fully destroyed in battle)
+                        foreach ($originalUnits->units as $unit) {
+                            $defendMission->{$unit->unitObject->machine_name} = 0;
+                        }
+
+                        // Set surviving ship counts
+                        foreach ($fleetResult->unitsResult->units as $unit) {
+                            $defendMission->{$unit->unitObject->machine_name} = $unit->amount;
+                        }
+
+                        // Update resources to the proportionally surviving amounts
+                        $defendMission->metal = max(0, (int)($defendMission->metal * $survivalRate));
+                        $defendMission->crystal = max(0, (int)($defendMission->crystal * $survivalRate));
+                        $defendMission->deuterium = max(0, (int)($defendMission->deuterium * $survivalRate));
+
+                        $defendMission->save();
                     }
                 }
             }

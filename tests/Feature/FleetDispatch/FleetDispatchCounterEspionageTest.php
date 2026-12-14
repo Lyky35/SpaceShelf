@@ -625,6 +625,94 @@ class FleetDispatchCounterEspionageTest extends FleetDispatchTestCase
     }
 
     /**
+     * Regression (live incident 2026-12-13): a parked ACS Defend fleet intercepting spy
+     * waves used to spawn a full-load return mission per battle wave, because the battle
+     * code called startReturn() without deactivating the parked mission. Every wave's
+     * return — plus the hold-expiry return — then landed its own copy of the whole fleet:
+     * one 1,376-LF fleet duplicated 8x on the live server, and the in-transit copies
+     * inflated the military highscore. The docked fleet must survive each interception as
+     * the single parked mission and produce exactly one return.
+     */
+    public function testCounterEspionageWavesDoNotDuplicateDockedAcsFleet(): void
+    {
+        $this->basicSetup();
+
+        // Foreign planet kept ship-free so the docked ACS fleet is the only defender.
+        $foreignPlanet = $this->createForeignPlanet();
+        $this->removeShipUnitsFromPlanet($foreignPlanet);
+
+        $foreignPlayer = $foreignPlanet->getPlayer();
+        $this->assertNotNull($foreignPlayer);
+
+        // A buddy docks 10 cruisers above the foreign planet for a 10-hour hold.
+        $buddyPlanet = $this->createBuddyPlanet($foreignPlayer->getUser());
+        $buddyPlanet->addUnit('cruiser', 10);
+        $buddyPlanet->addResources(new Resources(0, 0, 100000, 0));
+        $buddyPlanet->save();
+
+        $acsMission = $this->dockAcsDefendFleet($buddyPlanet, $foreignPlanet, 'cruiser', 10);
+
+        // Two spy waves of a single probe each, dispatched back to back so both arrive
+        // inside the docked fleet's hold window. With 10 docked cruisers and 1 probe the
+        // counter-espionage chance is capped at 100 %, so both waves are intercepted and
+        // the lone probe is outclassed by the cruisers.
+        for ($wave = 0; $wave < 2; $wave++) {
+            $unitCollection = new UnitCollection();
+            $unitCollection->addUnit(ObjectService::getUnitObjectByMachineName('espionage_probe'), 1);
+            $this->dispatchFleet($foreignPlanet->getPlanetCoordinates(), $unitCollection, new Resources(0, 0, 0, 0), PlanetType::Planet, 0, true);
+        }
+
+        $fleetMissionService = resolve(FleetMissionService::class);
+        $spyMissions = $fleetMissionService->getActiveFleetMissionsForCurrentPlayer()->where('mission_type', 6);
+        $this->assertCount(2, $spyMissions, 'Both spy waves should exist');
+
+        $lastArrival = (int)$spyMissions->max('time_arrival');
+        $this->assertGreaterThan(0, $lastArrival, 'Spy waves should have an arrival time');
+
+        $battleReportsBefore = BattleReport::count();
+
+        $this->travelTo(Date::createFromTimestamp($lastArrival + 60));
+        $response = $this->get('/overview');
+        $response->assertStatus(200);
+
+        // Both waves must actually have been intercepted, or the assertions below would
+        // pass vacuously.
+        $this->assertSame(2, BattleReport::count() - $battleReportsBefore, 'Both spy waves should be intercepted by counter-espionage');
+
+        // Neither interception may spawn a return row while the fleet still holds, and
+        // the parked mission must stay active so later waves keep meeting the same fleet.
+        $this->assertSame(0, FleetMission::where('parent_id', $acsMission->id)->count(), 'Counter-espionage must not spawn return missions for the docked ACS fleet');
+        $parkedMission = FleetMission::find($acsMission->id);
+        $this->assertNotNull($parkedMission, 'The docked ACS fleet mission should exist');
+        $this->assertSame(0, (int)$parkedMission->processed, 'The docked ACS fleet must stay parked until its hold expires');
+
+        // When the hold expires, exactly one return mission is created - carrying the
+        // surviving docked fleet, no more. The ACS mission belongs to the buddy's
+        // planets, so its processing runs through the buddy's fleet mission update.
+        $this->travelTo(Date::createFromTimestamp($acsMission->time_arrival + 60));
+        $buddyPlayer = $buddyPlanet->getPlayer();
+        $this->assertNotNull($buddyPlayer);
+        $buddyPlayer->updateFleetMissions();
+
+        $returns = FleetMission::where('parent_id', $acsMission->id)->get();
+        $this->assertCount(1, $returns, 'Exactly one return mission may exist after the hold expires');
+        $returnMission = $returns->first();
+        $this->assertNotNull($returnMission, 'The return mission should be resolvable');
+        $returnCruisers = (int)$returnMission->cruiser;
+        $this->assertGreaterThanOrEqual(8, $returnCruisers, 'The return carries the surviving docked fleet');
+        $this->assertLessThanOrEqual(10, $returnCruisers, 'The return carries no duplicated ships');
+
+        // The single return lands the fleet exactly once on the buddy planet.
+        $this->travelTo(Date::createFromTimestamp((int)$returnMission->time_arrival + 60));
+        $buddyPlayer->updateFleetMissions();
+
+        $buddyPlanet->reloadPlanet();
+        $landedCruisers = $buddyPlanet->getShipUnits()->getAmountByMachineName('cruiser');
+        $this->assertGreaterThanOrEqual(8, $landedCruisers, 'The docked fleet must land on its origin planet');
+        $this->assertLessThanOrEqual(10, $landedCruisers, 'The docked fleet must land exactly once - no duplicated ships');
+    }
+
+    /**
      * Control case: a planet without ships and without docked ACS Defend fleets must not
      * show any fleet in the spy report and must have zero counter-espionage chance.
      */
