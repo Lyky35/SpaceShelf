@@ -30,9 +30,9 @@ use Tests\IsolatedAccountTestCase;
 /**
  * Recycler policy (the A-F revisit): battlefield salvage runs to coordinates
  * the bot's own reports remember, a peacetime standing corps, moon harbors,
- * richest-field-first ordering, recyclers under fleet save, and the human
- * mistake dice. Baseline dice are pinned off in setUp; each dice-specific
- * test opts its die back in.
+ * own-yard-first and richest-field-first ordering, recyclers under fleet
+ * save, and the human mistake dice. Baseline dice are pinned off in setUp;
+ * each dice-specific test opts its die back in.
  */
 class BotRecyclerPolicyTest extends IsolatedAccountTestCase
 {
@@ -356,6 +356,44 @@ class BotRecyclerPolicyTest extends IsolatedAccountTestCase
             ->first();
 
         $this->assertNotNull($mission, 'One recycler, two wrecks: the big one first.');
+    }
+
+    public function testOwnDebrisGoesBeforeAFartherRichField(): void
+    {
+        $bot = $this->createBot('collector');
+        $player = $this->reloadPlayer($bot);
+
+        $home = $this->homePlanet($player);
+        $home->addUnit('recycler', 1);
+        $home->addResources(new Resources(0, 0, 60000, 0));
+
+        // A modest field sitting on the bot's own planet...
+        $this->createDebrisField($player, $home->getPlanetCoordinates(), new Resources(20000, 10000, 0, 0));
+
+        // ...and a richer one elsewhere that only the battle report vouches
+        // for. One recycler, one mission per visit: the own yard wins.
+        $rich = $this->freeCoordinate($player);
+        $this->createDebrisField($player, $rich, new Resources(60000, 20000, 0, 0));
+        $this->createBattleReport($bot, $rich, ['metal' => 60000, 'crystal' => 20000, 'deuterium' => 0]);
+
+        $this->playOnce($bot);
+
+        $ownMission = FleetMission::where('user_id', $bot->user_id)
+            ->where('mission_type', 8)
+            ->where('planet_id_from', $home->getPlanetId())
+            ->where('position_to', $home->getPlanetCoordinates()->position)
+            ->first();
+
+        $this->assertNotNull($ownMission, 'Own yard first: the home wreck is cleared before any travel run.');
+
+        $this->assertSame(
+            0,
+            FleetMission::where('user_id', $bot->user_id)
+                ->where('mission_type', 8)
+                ->where('position_to', $rich->position)
+                ->count(),
+            'The richer far field waits for the next visit.',
+        );
     }
 
     public function testMoonRecyclersHarvestTheirOrbit(): void

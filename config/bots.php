@@ -171,11 +171,14 @@ return [
         'value_fuzz' => 0.4,
 
         // Battlefield cleanup runs: recyclers also harvest debris fields
-        // the bot's OWN battle reports or spy reports still remember, at
-        // coordinates within this many systems of home. Reports older than
+        // the bot's OWN battle reports or spy reports still remember, as
+        // far as this many systems from home (same galaxy). Debris on the
+        // bot's own planets and moons is always cleared first; among
+        // remembered fields bots chase the richest in reach and will fly
+        // the extra distance for a better haul. Reports older than
         // salvage_ttl_hours are not trusted (decay and vultures eat the
         // wreck by then; position 16 is Pathfinders' business).
-        'max_system_distance' => 5,
+        'max_system_distance' => 170,
         'salvage_ttl_hours' => 6,
     ],
 

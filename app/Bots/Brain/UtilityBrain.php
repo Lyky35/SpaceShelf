@@ -1729,7 +1729,8 @@ final class UtilityBrain implements BotBrain
      * battlefield cleanup runs at coordinates where the bot's OWN battle or
      * spy reports still remember a fat debris field — humans fly the
      * recyclers out to the wreck site they just made, and so should the
-     * bots. Jobs run richest-field-first, values are misread like a human
+     * bots. Own-coordinate debris is cleared before any travel run, then
+     * jobs run richest-field-first; values are misread like a human
      * eyeball would (value_fuzz), empty harbors get an emergency batch, a
      * small standing corps trickles along in peacetime, and recyclers sit
      * out while an attack fleet is inbound at their destination.
@@ -1827,8 +1828,17 @@ final class UtilityBrain implements BotBrain
             $jobs[] = $salvage + ['from' => null, 'own' => false];
         }
 
-        // Rich fields before crumbs — humans hoover the big wreck first.
-        usort($jobs, static fn (array $a, array $b): int => $b['value'] <=> $a['value']);
+        // Own yard before the road: debris on the bot's own planets and moons
+        // is free money it already stands on, so it is cleared before any
+        // travel run. Then rich fields before crumbs — humans hoover the big
+        // wreck first.
+        usort($jobs, static function (array $a, array $b): int {
+            if ($a['own'] !== $b['own']) {
+                return $a['own'] ? -1 : 1;
+            }
+
+            return $b['value'] <=> $a['value'];
+        });
 
         // Field value already committed to by this visit's dispatches, so a
         // planet AND a moon at the same coordinates don't both ship a full
