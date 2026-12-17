@@ -905,12 +905,17 @@ final class UtilityBrain implements BotBrain
 
         // Espionage probes keep the war policy's scouting loop fed. Stock
         // them on the home planet only (smallest planet id) so probe
-        // spending stays in one place.
+        // spending stays in one place. The build dice pace production:
+        // counter-espionage eats probes faster than an every-visit refill
+        // can pay for, and at 1000 crystal a probe that refill is an
+        // economy-wide crystal drain. A trickle below the loss rate keeps
+        // the supply thin and self-sustaining.
         if (
             (int) $planet->getPlanetId() === $this->homePlanetId($snapshot) &&
             $personality->aggression >= (float) config('bots.war.min_aggression_spy', 0.2) &&
             $snapshot->player->getEffectiveEspionageLevel() >= (int) config('bots.war.spy.min_espionage_level', 1) &&
-            $this->probeStock($snapshot) < (int) config('bots.war.spy.probe_stock_target', 3)
+            $this->probeStock($snapshot) < (int) config('bots.war.spy.probe_stock_target', 3) &&
+            random_int(1, 100) <= (int) round((float) config('bots.war.spy.probe_build_chance', 1.0) * 100)
         ) {
             $actions += $this->queueUnits($planet, 'espionage_probe', 1, withReserve: true);
         }

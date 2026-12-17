@@ -16,6 +16,7 @@ use OGame\Models\Highscore;
 use OGame\Models\Message;
 use OGame\Models\Planet;
 use OGame\Models\Resources;
+use OGame\Models\UnitQueue;
 use OGame\Models\User;
 use OGame\Models\UserTech;
 use OGame\Services\ObjectService;
@@ -45,6 +46,7 @@ class BotWarAITest extends IsolatedAccountTestCase
         config([
             'bots.war.spy.forget_chance' => 0.0,
             'bots.war.spy.probe_choices' => [2 => 100],
+            'bots.war.spy.probe_build_chance' => 0.0,
             'bots.war.spy.ttl_jitter' => 0.0,
             'bots.war.spy.scan_score_bias' => false,
             'bots.war.attack.gamble_chance' => 0.0,
@@ -292,6 +294,47 @@ class BotWarAITest extends IsolatedAccountTestCase
             FleetMission::where('user_id', $bot->user_id)->where('mission_type', 6)->count(),
             'The brain must not dispatch spies without probes in stock.',
         );
+    }
+
+    /**
+     * The probe build dice gate production below the stock target: the
+     * espionage loop loses probes to counter-espionage, and an every-visit
+     * refill turns the 1000-crystal probe into an economy-wide drain. With
+     * the dice off the brain never queues a probe; with them on, an
+     * eligible visit does. The dice themselves opt in per test (setUp pins
+     * them to 0.0).
+     */
+    public function testProbeBuildDiceGateProbeProduction(): void
+    {
+        $bot = $this->createBot('collector');
+        $player = $this->reloadPlayer($bot);
+        $home = $this->homePlanet($player);
+
+        // The probe's own requirements (shipyard 3, combustion 3, espionage
+        // 2) plus the stockpile: the visit's other orders pay for themselves
+        // out of it, so the probe stays affordable on both visits.
+        $this->setPlanetLevel($home, 'shipyard', 3);
+        $player->setResearchLevel('combustion_drive', 3);
+        $player->setResearchLevel('espionage_technology', 2);
+        $home->addResources(new Resources(500_000, 500_000, 200_000, 0));
+
+        $probeId = ObjectService::getObjectByMachineName('espionage_probe')->id;
+        $pendingProbes = fn (): int => (int) UnitQueue::where('planet_id', $home->getPlanetId())
+            ->where('object_id', $probeId)
+            ->where('processed', 0)
+            ->sum('object_amount');
+
+        // Dice off: the build gate is open (espionage 2, stock below target)
+        // but no probe queues.
+        config(['bots.war.spy.probe_build_chance' => 0.0]);
+        $this->playOnce($bot);
+        $this->assertSame(0, $pendingProbes(), 'The build dice must gate probe production.');
+
+        // Dice on: the same eligible visit queues the probe.
+        $home->addResources(new Resources(500_000, 500_000, 200_000, 0));
+        config(['bots.war.spy.probe_build_chance' => 1.0]);
+        $this->playOnce($bot);
+        $this->assertSame(1, $pendingProbes(), 'An eligible visit that wins the build roll must queue the probe.');
     }
 
     public function testRaidsRichTargetWithFreshIntel(): void

@@ -287,16 +287,29 @@ return [
             // list, 3 when the defense layout matters (engine tiers: 2+
             // probes reveal ships, 3+ reveal defense — minus counter-
             // espionage losses, so under-provisioning yields partial intel).
-            'probe_choices' => [1 => 15, 2 => 55, 3 => 30],
+            // Leaned to the cheap end: lone pings and textbook 2s dominate,
+            // deep 3-probe scans are the rare mood — every probe sent is a
+            // probe counter-espionage can eat.
+            'probe_choices' => [1 => 45, 2 => 40, 3 => 15],
 
             // Keep up to this many probes in stock across all planets; the
             // brain builds them on the home planet when below target.
             'probe_stock_target' => 3,
 
+            // Chance an eligible visit queues another probe. The scouting
+            // loop loses probes to counter-espionage, and refilling every
+            // visit turns production into a crystal treadmill (1000 crystal
+            // a probe, a dozen probes a day for an active loop). The dice
+            // keep production a trickle below the loss rate, so the stock
+            // settles into a thin, self-sustaining supply. 1.0 restores the
+            // old every-visit build.
+            'probe_build_chance' => 0.25,
+
             // Re-scan coordinates whose intel is older than this (hours);
             // each check jitters the deadline by +/- ttl_jitter so refresh
-            // times never march on a metronome.
-            'intel_ttl_hours' => 12,
+            // times never march on a metronome. A day, not half a day: the
+            // loop refreshes each coordinate at most once a day.
+            'intel_ttl_hours' => 24,
             'ttl_jitter' => 0.25,
 
             // Only consider planets within this many systems of any owned
@@ -307,8 +320,9 @@ return [
             'actions_per_visit' => 1,
 
             // Chance a brain visit skips scouting entirely — the loop is
-            // a habit, not a clock, and humans forget.
-            'forget_chance' => 0.10,
+            // a habit, not a clock, and humans forget. A quarter of visits
+            // skip: scouting is a sparing habit, not a daily routine.
+            'forget_chance' => 0.25,
 
             // Greedier scan order: rich neighbours get probed first
             // (war partners always ahead of that, score x fat random
