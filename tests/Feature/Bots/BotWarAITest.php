@@ -45,6 +45,11 @@ class BotWarAITest extends IsolatedAccountTestCase
 
         config([
             'bots.war.spy.forget_chance' => 0.0,
+            'bots.war.spy.activity' => [
+                'collector' => 1.0,
+                'general' => 1.0,
+                'discoverer' => 1.0,
+            ],
             'bots.war.spy.probe_choices' => [2 => 100],
             'bots.war.spy.probe_build_chance' => 0.0,
             'bots.war.spy.ttl_jitter' => 0.0,
@@ -1078,6 +1083,42 @@ class BotWarAITest extends IsolatedAccountTestCase
             0,
             FleetMission::where('user_id', $bot->user_id)->where('mission_type', 6)->count(),
             'A forced forget roll must skip the scouting visit entirely.',
+        );
+    }
+
+    public function testSpyActivityDiceGatesScoutingVisits(): void
+    {
+        // The per-profile activity dice sit between the forget dice and the
+        // target scan: a zero-activity profile skips every visit, a full
+        // one scouts every visit it does not forget.
+        $turtles = $this->createBot('general');
+        $hunters = $this->createBot('general');
+
+        foreach ([[$turtles, 0.0], [$hunters, 1.0]] as [$bot, $activity]) {
+            config(['bots.war.spy.activity' => ['general' => $activity]]);
+
+            $player = $this->reloadPlayer($bot);
+            $player->setResearchLevel('espionage_technology', 3);
+
+            [$target] = $this->createForeignTarget($player);
+            $this->setScore((int) $bot->user_id, 50000);
+            $this->setScore((int) $target->getPlayer()?->getId(), 50000);
+
+            $home = $this->homePlanet($player);
+            $home->addUnit('espionage_probe', 4);
+
+            $this->playOnce($bot);
+        }
+
+        $this->assertSame(
+            0,
+            FleetMission::where('user_id', $turtles->user_id)->where('mission_type', 6)->count(),
+            'A zero-activity profile must skip the scouting visit entirely.',
+        );
+        $this->assertSame(
+            1,
+            FleetMission::where('user_id', $hunters->user_id)->where('mission_type', 6)->count(),
+            'A full-activity profile must scout every visit.',
         );
     }
 

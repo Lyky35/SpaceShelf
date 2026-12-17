@@ -171,7 +171,8 @@ class BotHumanizationTest extends IsolatedAccountTestCase
 
     /**
      * A planet with a working shipyard grows a small cargo bank without any
-     * transport demand; a big enough shipyard also stocks large cargos.
+     * transport demand; large cargos stay out of the bank until combustion
+     * drive 6 unlocks them.
      */
     public function testTransportBankIsKeptOnStandby(): void
     {
@@ -187,9 +188,10 @@ class BotHumanizationTest extends IsolatedAccountTestCase
         $player = $this->reloadPlayer($bot);
         $home = $this->homePlanet($player);
 
+        // Young yard: combustion 5 is below the large cargo unlock (6), so
+        // the bank is the small cargo workhorse.
         $this->setPlanetLevel($home, 'shipyard', 4);
-        $player->setResearchLevel('combustion_drive', 8);
-        $player->setResearchLevel('impulse_drive', 8);
+        $player->setResearchLevel('combustion_drive', 5);
         $home->addResources(new Resources(5000000, 5000000, 5000000, 0));
 
         $this->playOnce($bot);
@@ -197,10 +199,6 @@ class BotHumanizationTest extends IsolatedAccountTestCase
         $this->assertTrue(
             $this->unitQueuedOn($home, 'small_cargo'),
             'Players keep small cargos on standby; the brain should bank them without demand.',
-        );
-        $this->assertTrue(
-            $this->unitQueuedOn($home, 'large_cargo'),
-            'The home planet should keep a large cargo bank for logistics and raid loot.',
         );
 
         $smallQueued = (int) UnitQueue::where('planet_id', $home->getPlanetId())
@@ -228,9 +226,9 @@ class BotHumanizationTest extends IsolatedAccountTestCase
         $player = $this->reloadPlayer($bot);
         $home = $this->homePlanet($player);
 
+        // Young yard: the doubled bank is still the small cargo line.
         $this->setPlanetLevel($home, 'shipyard', 4);
-        $player->setResearchLevel('combustion_drive', 8);
-        $player->setResearchLevel('impulse_drive', 8);
+        $player->setResearchLevel('combustion_drive', 5);
         $home->addResources(new Resources(5000000, 5000000, 5000000, 0));
 
         $this->playOnce($bot);
@@ -244,6 +242,50 @@ class BotHumanizationTest extends IsolatedAccountTestCase
             $smallTarget,
             $smallQueued,
             'Hoarder bots must fill the doubled target in a single visit.',
+        );
+    }
+
+    /**
+     * Once combustion drive 6 unlocks large cargos the bank switches over:
+     * small cargos stop being queued entirely and the large cargo bank
+     * fills instead — ten times the hold per queue slot.
+     */
+    public function testLargeCargoBankReplacesTheSmallCargoBank(): void
+    {
+        $bot = $this->createBot('collector');
+
+        // Pin the quirks away so the expected bank sizes hold.
+        $personality = $bot->personality;
+        $personality['habits'] = [];
+        $bot->personality = $personality;
+        $bot->save();
+
+        $player = $this->reloadPlayer($bot);
+        $home = $this->homePlanet($player);
+
+        // Large cargo unlocked: shipyard 4 + combustion drive 6.
+        $this->setPlanetLevel($home, 'shipyard', 4);
+        $player->setResearchLevel('combustion_drive', 8);
+        $home->addResources(new Resources(5000000, 5000000, 5000000, 0));
+
+        $this->playOnce($bot);
+
+        $this->assertFalse(
+            $this->unitQueuedOn($home, 'small_cargo'),
+            'Once large cargos are buildable the bank stops queuing small cargos.',
+        );
+
+        $largeQueued = (int) UnitQueue::where('planet_id', $home->getPlanetId())
+            ->where('object_id', ObjectService::getObjectByMachineName('large_cargo')->id)
+            ->sum('object_amount');
+
+        $this->assertSame(
+            min(
+                (int) config('bots.transport.bank_batch_size', 4),
+                (int) config('bots.transport.large_cargo_target_home', 5),
+            ),
+            $largeQueued,
+            'The first visit banks one batch of large cargos toward the home target.',
         );
     }
 

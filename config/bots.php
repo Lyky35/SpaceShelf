@@ -125,10 +125,13 @@ return [
         // visit when demand exists but no transports are in stock.
         'transporter_batch_size' => 20,
 
-        // Standing transport bank: real players keep a small cargo fleet
-        // idle on every planet, so growth and raid loot never wait on a
-        // reactive batch. Targets are harbor-stock based; the "transport_hoarder"
-        // habit doubles them.
+        // Standing transport bank: real players keep cargo idle on every
+        // planet, so growth and raid loot never wait on a reactive batch.
+        // Targets are harbor-stock based; the "transport_hoarder" habit
+        // doubles them. Small cargos are the early-game workhorse: once a
+        // planet can build large cargos (shipyard 4 + combustion 6) the
+        // bank switches to them — ten times the hold per queue slot — and
+        // small cargos stop being queued entirely.
         'small_cargo_target_per_planet' => 2,
         'large_cargo_target_home' => 5,
         'large_cargo_target_colony' => 2,
@@ -155,10 +158,11 @@ return [
 
         // Standing salvage corps: keep up to this many recyclers resting in
         // the harbors (planets and moons) so the next battle is harvested
-        // the same hour it happens, not one build cycle later. The trickle
-        // fires at the home planet on corps_build_chance of the visits that
-        // did not already order an emergency batch.
-        'corps_target' => 2,
+        // the same hour it happens, not one build cycle later. Plenty of
+        // hulls — debris fields pay for the standby. The trickle fires at
+        // the home planet on corps_build_chance of the visits that did not
+        // already order an emergency batch.
+        'corps_target' => 4,
         'corps_build_chance' => 0.6,
 
         // Chance a brain visit skips recycling entirely — humans forget to
@@ -323,6 +327,18 @@ return [
             // a habit, not a clock, and humans forget. A quarter of visits
             // skip: scouting is a sparing habit, not a daily routine.
             'forget_chance' => 0.25,
+
+            // Scouting intensity per profile: the share of non-forgotten
+            // visits that actually scout. Collectors turtle — rare pings,
+            // mostly at sleeping neighbours (the scan ranks AFK targets
+            // first anyway); generals scout every visit they do not forget;
+            // discoverers keep a middle cadence. Profiles without an entry
+            // scout every non-forgotten visit (1.0).
+            'activity' => [
+                'collector' => 0.3,
+                'general' => 1.0,
+                'discoverer' => 0.7,
+            ],
 
             // Greedier scan order: rich neighbours get probed first
             // (war partners always ahead of that, score x fat random
@@ -837,19 +853,52 @@ return [
         // Number of combat units to queue at once when below target.
         'batch_size' => 5,
 
-        // Relative weights of which hull a standing-fleet batch draws.
-        // Light fighters stay the bulk of a player fleet; the heavier
-        // hulls join in the "a bit of everything" doses real players
-        // build once the shipyard and research unlock them. Unlocked and
-        // affordable status still gates the pick — an unaffordable draw
-        // falls through to the next candidate.
+        // Relative weights of which hull a standing-fleet batch draws,
+        // per behavior profile. The draw is a weighted lottery without
+        // replacement and the first hull that is unlocked and affordable
+        // wins — a locked or unaffordable draw falls through to the next
+        // candidate, so a young yard still fields whatever it can build.
         'fleet_mix' => [
-            'light_fighter' => 65,
-            'heavy_fighter' => 12,
-            'cruiser' => 10,
-            'battle_ship' => 5,
-            'battlecruiser' => 4,
-            'bomber' => 3,
+            // Collector: the turtle fleet — cruisers and battleships
+            // carry the weight and deathstars are the rare endgame
+            // pick; the light hulls are token draws. Reapers are
+            // General-class locked, so they never appear here.
+            'collector' => [
+                'cruiser' => 38,
+                'battle_ship' => 30,
+                'deathstar' => 14,
+                'light_fighter' => 5,
+                'heavy_fighter' => 4,
+                'battlecruiser' => 4,
+                'bomber' => 3,
+                'destroyer' => 2,
+            ],
+            // General: the hunter fleet — whatever works while the yard
+            // is young; once the big hulls unlock they take the bulk of
+            // the batches and the light lines, reapers included, become
+            // the occasional top-up.
+            'general' => [
+                'cruiser' => 20,
+                'battle_ship' => 18,
+                'battlecruiser' => 15,
+                'bomber' => 14,
+                'destroyer' => 13,
+                'light_fighter' => 8,
+                'heavy_fighter' => 7,
+                'reaper' => 5,
+            ],
+            // Discoverer: the balanced fleet — cruisers, battleships and
+            // battlecruisers lead, but the light lines stay in regular
+            // rotation.
+            'discoverer' => [
+                'cruiser' => 22,
+                'battle_ship' => 20,
+                'battlecruiser' => 18,
+                'light_fighter' => 14,
+                'heavy_fighter' => 12,
+                'bomber' => 8,
+                'destroyer' => 6,
+            ],
         ],
 
         // Per-planet defense target: defense_bias * defense_unit_base units.
@@ -860,6 +909,14 @@ return [
 
         // Personalities below this defense bias never build planetary defense.
         'defense_min_bias' => 0.2,
+
+        // Minimum defense bias for the depth layer (shield domes, ABM stock)
+        // on top of the combat tiers. Token-defense personalities (Generals,
+        // jittered up to ~0.29) stay below it: their missile silo is saved
+        // for the interplanetary bank the war policy spends, and domes are
+        // turtle tech the fleet-first profiles do not buy. The floor sits
+        // between the General and Discoverer jitter bands (~0.29 / ~0.34).
+        'defense_depth_min_bias' => 0.3,
 
         // Defense depth, once the combat tier target holds: shield domes
         // (each dome shields the whole defense stack one extra regenerating
@@ -905,7 +962,7 @@ return [
 
     // Behavior classes. See docs/BOT-AI-PLAN.md:
     // - collector: bunker worlds, heavy defense, tiny mostly passive fleet
-    // - general:   fleet building over everything, zero planetary defense
+    // - general:   fleet building over everything, token planetary defense
     // - discoverer: balanced mix of some fleet and some defense
     'personalities' => [
         'collector' => [
@@ -923,7 +980,10 @@ return [
             'aggression' => 0.9,
             'colonisation_bias' => 0.8,
             'military_share' => 0.55,
-            'defense_bias' => 0.0,
+            // Token planetary defense: enough to blunt a stray raid, never
+            // enough to matter — the fleet is the shield. Kept above the
+            // defense_min_bias floor even after the creation jitter.
+            'defense_bias' => 0.25,
             'research_drive' => 0.85,
         ],
         'discoverer' => [

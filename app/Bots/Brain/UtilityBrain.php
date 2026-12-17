@@ -451,12 +451,14 @@ final class UtilityBrain implements BotBrain
         // its prerequisite building and its storage. Riding the scored list
         // (instead of queuing the silo from the defense pass) lets it win a
         // slot against the economy instead of being starved by it forever.
-        // Gated on the combat tier target so early growth is not traded away
-        // for depth, and priced far above every other candidate because it
-        // only needs two levels — an unmissable one-off detour, not a
-        // permanent rival for queue slots.
+        // Gated on the depth floor — token-defense personalities never stock
+        // ABMs, so their silo belongs to the interplanetary bank below — and
+        // on the combat tier target so early growth is not traded away for
+        // depth. Priced far above every other candidate because it only needs
+        // two levels — an unmissable one-off detour, not a permanent rival
+        // for queue slots.
         if (
-            $personality->defenseBias >= $this->defenseMinBias()
+            $personality->defenseBias >= $this->defenseDepthMinBias()
             && (int) config('bots.military.abm_target', 20) > 0
             && $planet->getObjectLevel('missile_silo') < (int) config('bots.military.abm_silo_level', 2)
             && $this->combatDefenseAmount($planet) >= $this->defenseTarget($personality)
@@ -835,13 +837,16 @@ final class UtilityBrain implements BotBrain
             $actions += $this->queueUnits($planet, 'solar_satellite', 1, withReserve: false);
         }
 
-        // Standing transport bank: players keep a small cargo fleet on
-        // standby whether or not a transport is due right now — small cargos
-        // as the everyday workhorse, large cargos where logistics and raid
-        // loot actually spend them. The reactive batch in
-        // transportResources() stays as the fallback spike.
+        // Standing transport bank: players keep cargo on standby whether or
+        // not a transport is due right now. Small cargos are the everyday
+        // workhorse while the yard is young; once the planet can build large
+        // cargos (shipyard 4 + combustion 6) the bank switches over to them
+        // — ten times the hold per queue slot — and small cargos stop being
+        // queued entirely. The reactive batch in transportResources() stays
+        // as the fallback spike.
         $isHome = (int) $planet->getPlanetId() === $this->homePlanetId($snapshot);
         $bankMultiplier = $personality->hasHabit('transport_hoarder') ? 2 : 1;
+        $largeCargoReady = ObjectService::objectRequirementsMet('large_cargo', $planet);
 
         $smallCargoTarget = (int) config('bots.transport.small_cargo_target_per_planet', 2) * $bankMultiplier;
         $largeCargoTarget = (int) ($isHome
@@ -850,6 +855,7 @@ final class UtilityBrain implements BotBrain
         $bankBatch = (int) config('bots.transport.bank_batch_size', 4);
 
         if (
+            !$largeCargoReady &&
             $planet->getObjectLevel('shipyard') >= 2 &&
             $planet->getShipUnits()->getAmountByMachineName('small_cargo') < $smallCargoTarget
         ) {
@@ -862,7 +868,7 @@ final class UtilityBrain implements BotBrain
         }
 
         if (
-            $planet->getObjectLevel('shipyard') >= 4 &&
+            $largeCargoReady &&
             $planet->getShipUnits()->getAmountByMachineName('large_cargo') < $largeCargoTarget
         ) {
             $actions += $this->queueUnits(
@@ -874,10 +880,12 @@ final class UtilityBrain implements BotBrain
         }
 
         // Standing fleet: grow the military stock toward the personality's
-        // share. Players build a mix — light fighters are the bulk, but
-        // whatever stronger hull the research just unlocked gets its little
-        // batch too. (Combat-optimal unit planning remains phase 3; this is
-        // deliberate "a bit of everything" texture.)
+        // share. Each behavior profile draws from its own hull mix — the
+        // collector turtles with cruisers and battleships, the general
+        // hunts with everything that bites, the discoverer balances the
+        // lines — and locked or unaffordable hulls fall through the draw.
+        // (Combat-optimal unit planning remains phase 3; this is deliberate
+        // "a bit of everything" texture.)
         $targetFleet = (int) round(
             (int) config('bots.military.unit_value_base', 200) * $personality->militaryShare * max(1, $player->planets->planetCount())
         );
@@ -886,7 +894,7 @@ final class UtilityBrain implements BotBrain
             $snapshot->militaryUnitCount < $targetFleet &&
             $planet->getObjectLevel('shipyard') >= 2
         ) {
-            $actions += $this->queueFleetMix($planet);
+            $actions += $this->queueFleetMix($planet, $personality);
         }
 
         // Crawlers raise mine output; the engine caps the bonus at 8 crawlers
@@ -1004,16 +1012,21 @@ final class UtilityBrain implements BotBrain
     }
 
     /**
-     * Queue one standing-fleet batch using the configured hull-mix weights.
-     * The candidate order is a weighted draw without replacement over the
-     * whole mix, and the first hull that is affordable and researchable
-     * wins — an unaffordable heavy pick falls through to something
-     * buildable, like a player checking what they can pay for today.
+     * Queue one standing-fleet batch using the hull-mix weights for the
+     * personality's behavior profile. The candidate order is a weighted
+     * draw without replacement over the whole mix, and the first hull that
+     * is affordable and researchable wins — an unaffordable heavy pick
+     * falls through to something buildable, like a player checking what
+     * they can pay for today. Profiles without a configured mix (or the
+     * fallback) field light fighters until research opens the real lines.
      */
-    private function queueFleetMix(PlanetService $planet): int
+    private function queueFleetMix(PlanetService $planet, Personality $personality): int
     {
         /** @var array<string, int> $mix */
-        $mix = (array) config('bots.military.fleet_mix', ['light_fighter' => 100]);
+        $mix = (array) config(
+            'bots.military.fleet_mix.' . $personality->profile,
+            ['light_fighter' => 100]
+        );
         $batchSize = (int) config('bots.military.batch_size', 5);
 
         $pool = $mix;
@@ -1035,6 +1048,14 @@ final class UtilityBrain implements BotBrain
             $picked ??= (string) array_key_last($pool);
             unset($pool[$picked]);
 
+            // Class-locked hulls respect their stock caps: once the home
+            // pack is complete the standing-fleet draw stops topping them
+            // up and falls through to the next candidate, so the mix never
+            // overruns reaper_stock_target / pathfinder_stock_target.
+            if ($this->classShipStockMet($planet, $picked)) {
+                continue;
+            }
+
             $queued = $this->queueUnits($planet, $picked, $batchSize, withReserve: true);
 
             if ($queued > 0) {
@@ -1043,6 +1064,27 @@ final class UtilityBrain implements BotBrain
         }
 
         return 0;
+    }
+
+    /**
+     * Whether a class-locked hull has reached its configured stock target.
+     * Only hulls with a classship stock target are capped; every other hull
+     * returns false so the standing-fleet draw is unaffected.
+     */
+    private function classShipStockMet(PlanetService $planet, string $machineName): bool
+    {
+        $targetKey = match ($machineName) {
+            'reaper' => 'bots.classships.reaper_stock_target',
+            'pathfinder' => 'bots.classships.pathfinder_stock_target',
+            default => null,
+        };
+
+        if ($targetKey === null) {
+            return false;
+        }
+
+        return $planet->getShipUnits()->getAmountByMachineName($machineName)
+            >= (int) config($targetKey, 0);
     }
 
     /**
@@ -1101,6 +1143,15 @@ final class UtilityBrain implements BotBrain
                     return $queued;
                 }
             }
+        }
+
+        // Defense depth is the turtle layer: strong defensive agendas spend
+        // the surplus on shield domes and missile stock. Token-defense
+        // personalities stay below the depth floor — their silo is saved
+        // for the interplanetary missile bank the war policy spends on
+        // defended loot, and domes are turtle tech.
+        if ($personality->defenseBias < $this->defenseDepthMinBias()) {
+            return 0;
         }
 
         return $this->buildDefenseDepth($planet);
@@ -1291,6 +1342,15 @@ final class UtilityBrain implements BotBrain
     private function defenseMinBias(): float
     {
         return (float) config('bots.military.defense_min_bias', 0.2);
+    }
+
+    /**
+     * Minimum defense_bias at which a personality builds defense depth (the
+     * dome and missile layer) on top of its combat tiers.
+     */
+    private function defenseDepthMinBias(): float
+    {
+        return (float) config('bots.military.defense_depth_min_bias', 0.3);
     }
 
     /**

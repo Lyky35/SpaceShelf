@@ -14,8 +14,8 @@ use Tests\IsolatedAccountTestCase;
 
 /**
  * Assert that the three behavior classes actually play differently: Collectors
- * grow planetary defense with a tiny fleet, Generals build fighters and never
- * build any defense, and Discoverers grow both.
+ * grow planetary defense with a tiny fleet, Generals build fighters with only
+ * a token planetary defense, and Discoverers grow both.
  *
  * All bots receive the same preset (shipyard 4 + defense/fleet tech + deep
  * stockpiles) so every behavioral difference must come from the personality
@@ -51,10 +51,11 @@ class BotClassBehaviorTest extends IsolatedAccountTestCase
     }
 
     /**
-     * Assert that a general spends on the fleet and never builds planetary
-     * defense.
+     * Assert that a general spends on the fleet and keeps only a token
+     * planetary defense — enough to blunt a stray raid, far below a
+     * collector's bunker.
      */
-    public function testGeneralBuildsFleetAndNoDefense(): void
+    public function testGeneralBuildsFleetWithTokenDefense(): void
     {
         $bot = $this->createPresetBot('general');
         $home = $this->runHeartbeats($bot);
@@ -64,10 +65,15 @@ class BotClassBehaviorTest extends IsolatedAccountTestCase
             $home->getShipUnits()->getAmountByMachineName('light_fighter'),
             'General did not grow its fleet'
         );
-        $this->assertSame(
+        $this->assertGreaterThan(
             0,
             $home->getDefenseUnits()->getAmount(),
-            'General must never build planetary defense'
+            'General keeps a token planetary defense'
+        );
+        $this->assertLessThan(
+            50,
+            $home->getDefenseUnits()->getAmount(),
+            'Token defense must stay far below a collector bunker'
         );
     }
 

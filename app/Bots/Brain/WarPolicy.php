@@ -440,6 +440,16 @@ final class WarPolicy
             return 0;
         }
 
+        // Scouting intensity per behavior profile: the share of visits that
+        // did not forget which actually scout. Collectors turtle (rare
+        // pings, mostly at sleeping neighbours), generals scout every
+        // visit, discoverers keep a middle cadence.
+        $activity = (float) config('bots.war.spy.activity.' . $personality->profile, 1.0);
+
+        if (random_int(1, 100) > (int) round($activity * 100)) {
+            return 0;
+        }
+
         $maxMissions = (int) config('bots.war.spy.actions_per_visit', 1);
         $ttlSeconds = (int) config('bots.war.spy.intel_ttl_hours', 12) * 3600;
         $ttlJitter = max(0.0, (float) config('bots.war.spy.ttl_jitter', 0.25));

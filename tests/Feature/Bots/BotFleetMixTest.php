@@ -86,15 +86,15 @@ class BotFleetMixTest extends IsolatedAccountTestCase
     }
 
     /**
-     * All hull machine names from the standing-fleet mix that have a queued
-     * build on this planet.
+     * All hull machine names from the standing-fleet mix of the given
+     * behavior profile that have a queued build on this planet.
      *
      * @return array<int, string>
      */
-    private function queuedHulls(PlanetService $planet): array
+    private function queuedHulls(PlanetService $planet, string $profile): array
     {
         $machineNameByObject = [];
-        foreach ((array) config('bots.military.fleet_mix') as $machineName => $weight) {
+        foreach ((array) config('bots.military.fleet_mix.' . $profile) as $machineName => $weight) {
             $machineNameByObject[ObjectService::getObjectByMachineName($machineName)->id] = (string) $machineName;
         }
 
@@ -111,9 +111,11 @@ class BotFleetMixTest extends IsolatedAccountTestCase
     }
 
     /**
-     * The standing fleet is a hull mix, not a wall of identical light
-     * fighters: once the tech tree unlocks them, heavier hulls join the
-     * batches too (weighted draw — light fighters stay the bulk).
+     * The standing fleet is a per-profile hull mix, not a wall of identical
+     * light fighters: the General fleet fields heavy hulls (cruisers and
+     * up, reapers included) once the tech tree unlocks them. The draw is
+     * weighted, so light fighters may legitimately stay absent for a while
+     * — the assertion is on the heavy lines, never on a specific hull.
      */
     public function testFleetMixGrowsBeyondLightFighters(): void
     {
@@ -121,16 +123,20 @@ class BotFleetMixTest extends IsolatedAccountTestCase
         $player = $this->reloadPlayer($bot);
         $home = $this->homePlanet($player);
 
-        // Unlock every hull in the configured mix (requirements read from
-        // this fork's ship tables).
-        $this->setPlanetLevel($home, 'shipyard', 8);
+        // Unlock every hull in the general mix (requirements read from
+        // this fork's ship tables: the destroyer wants shipyard 9 and
+        // hyperspace drive 6, the reaper weapon 8 and shielding 6).
+        $this->setPlanetLevel($home, 'shipyard', 9);
         $player->setResearchLevel('combustion_drive', 3);
         $player->setResearchLevel('armor_technology', 3);
         $player->setResearchLevel('impulse_drive', 6);
         $player->setResearchLevel('ion_technology', 3);
-        $player->setResearchLevel('hyperspace_drive', 5);
+        $player->setResearchLevel('hyperspace_drive', 6);
+        $player->setResearchLevel('hyperspace_technology', 5);
         $player->setResearchLevel('laser_technology', 12);
         $player->setResearchLevel('plasma_technology', 5);
+        $player->setResearchLevel('weapon_technology', 8);
+        $player->setResearchLevel('shielding_technology', 6);
         $home->addResources(new Resources(200000000, 200000000, 200000000, 100000000));
 
         for ($visit = 0; $visit < 40; $visit++) {
@@ -138,20 +144,19 @@ class BotFleetMixTest extends IsolatedAccountTestCase
         }
 
         $home = $this->homePlanet($this->reloadPlayer($bot));
-        $hulls = $this->queuedHulls($home);
+        $hulls = $this->queuedHulls($home, 'general');
 
-        $this->assertContains(
-            'light_fighter',
-            $hulls,
-            'Light fighters must stay in the mix — they are the fleet bulk.',
+        $this->assertNotEmpty(
+            array_intersect(
+                ['cruiser', 'battle_ship', 'battlecruiser', 'bomber', 'destroyer', 'reaper'],
+                $hulls,
+            ),
+            'The General fleet must field heavy hulls once the tech tree unlocks them.',
         );
         $this->assertGreaterThan(
             1,
             count($hulls),
-            'A player fleet is a mix of hulls; the standing fleet must grow beyond light fighters.',
+            'A player fleet is a mix of hulls; the standing fleet must grow beyond one hull line.',
         );
-
-        // Statistically the heavy hulls are each drawn on well under half of
-        // the visits — assert only variety here, never a specific hull.
     }
 }

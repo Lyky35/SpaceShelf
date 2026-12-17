@@ -478,13 +478,14 @@ class BotResearchUnlockTest extends IsolatedAccountTestCase
         config([
             'bots.recycle.corps_target' => 0,
             // Keep the visit's spend down to research versus economy: the
-            // general profile builds no planetary defense, and the cargo and
-            // fleet-mix targets go to zero so nothing else claims the
-            // stockpile ahead of the phases under test.
+            // cargo, fleet-mix and planetary-defense targets go to zero so
+            // nothing else claims the stockpile ahead of the phases under
+            // test.
             'bots.transport.small_cargo_target_per_planet' => 0,
             'bots.transport.large_cargo_target_home' => 0,
             'bots.transport.large_cargo_target_colony' => 0,
             'bots.military.unit_value_base' => 0,
+            'bots.military.defense_unit_base' => 0,
         ]);
 
         $this->assertSame(0, Artisan::call('spaceshelf:bot:create', ['--count' => 1, '--profile' => 'general']));
