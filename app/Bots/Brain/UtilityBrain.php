@@ -540,6 +540,25 @@ final class UtilityBrain implements BotBrain
      */
     private function buildResearch(PlayerService $player, PlanetService $planet, Personality $personality): int
     {
+        // The salvage corps is only as good as the tech behind it: once the
+        // colony gates are open and the standing-corps policy is active, the
+        // recycler's research prerequisites come first — the way a human
+        // salvage player researches the ships they actually want. The prereq
+        // errand runs ahead of the research-discipline floor below: the floor
+        // paces the normal list against lab growth, but a prerequisite whose
+        // own lab requirement already stands (shielding: lab 6) is researchable
+        // right now — objectRequirementsMetWithQueue() gates the order, not
+        // the floor. Without the head start a bot can sit at shielding 0 for
+        // as long as its lab takes to climb the armor-driven floor, which the
+        // probe-spam crystal drain can stretch into an indefinite stall.
+        // Prerequisites that are already met, not researchable yet (fresh
+        // labs) or unaffordable fall through to the floor and the normal
+        // priority list below.
+        $prereqActions = $this->queueResearchPrereqs($player, $planet);
+        if ($prereqActions > 0) {
+            return $prereqActions;
+        }
+
         // Research discipline: a line at level 5 keeps the lab at 6, a line at
         // level 7 keeps it at 8. While the lab lags the floor, no additional
         // research is scheduled — the player builds the lab the next level of
@@ -550,17 +569,6 @@ final class UtilityBrain implements BotBrain
 
         if ($labFloor > 0 && $planet->getObjectLevel('research_lab') < $labFloor) {
             return 0;
-        }
-
-        // The salvage corps is only as good as the tech behind it: once the
-        // colony gates are open and the standing-corps policy is active, the
-        // recycler's research prerequisites come first — the way a human
-        // salvage player researches the ships they actually want. Prerequisites
-        // that are already met, not researchable yet (fresh labs) or
-        // unaffordable fall through to the normal priority list below.
-        $prereqActions = $this->queueResearchPrereqs($player, $planet);
-        if ($prereqActions > 0) {
-            return $prereqActions;
         }
 
         /** @var array<int, string> $priority */

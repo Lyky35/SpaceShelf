@@ -242,6 +242,56 @@ class BotResearchUnlockTest extends IsolatedAccountTestCase
     }
 
     /**
+     * The discipline floor paces the normal list, but it must not stall the
+     * salvage corps: a prerequisite whose own lab requirement already stands
+     * (shielding technology: lab 6) is researchable while the lab lags the
+     * armor-driven floor of 8. The bot needs no lab upgrade to field its
+     * recyclers — the prereq errand runs ahead of the floor.
+     */
+    public function testCorpsPrereqResearchesWhileTheDisciplineFloorBinds(): void
+    {
+        config(['bots.recycle.corps_target' => 2]);
+
+        $this->assertSame(0, Artisan::call('spaceshelf:bot:create', ['--count' => 1, '--profile' => 'collector']));
+
+        $bot = Bot::orderByDesc('id')->firstOrFail();
+
+        /** @var PlayerServiceFactory $playerServiceFactory */
+        $playerServiceFactory = resolve(PlayerServiceFactory::class);
+        $player = $playerServiceFactory->make($bot->user_id, true);
+        $home = $player->planets->first();
+        $this->assertNotNull($home);
+
+        // Combustion 7 lifts the discipline floor to 8 while the lab sits at
+        // 6 — and the recycler's combustion prereq (6) stands, leaving
+        // shielding the only missing research prereq. Energy 3 is shielding's
+        // companion lab gate; the colony gates open the corps program. Solar
+        // 17 keeps the planet off the power-shortage candidate filter.
+        $home->setObjectLevel(ObjectService::getObjectByMachineName('research_lab')->id, 6);
+        $home->setObjectLevel(ObjectService::getObjectByMachineName('solar_plant')->id, 17);
+        $player->setResearchLevel('combustion_drive', 7);
+        $player->setResearchLevel('energy_technology', 3);
+        $player->setResearchLevel('impulse_drive', 3);
+        $player->setResearchLevel('espionage_technology', 4);
+        $player->setResearchLevel('astrophysics', 1);
+        $home->addResources(new Resources(5_000_000, 5_000_000, 2_000_000, 0));
+
+        Bus::dispatchSync(new BotHeartbeatJob($bot->id));
+
+        $queued = DB::table('research_queues')
+            ->where('planet_id', $home->getPlanetId())
+            ->where('processed', 0)
+            ->pluck('object_id')
+            ->all();
+
+        $this->assertContains(
+            ObjectService::getResearchObjectByMachineName('shielding_technology')->id,
+            $queued,
+            'A corps prereq the lab already supports must research while the discipline floor binds.'
+        );
+    }
+
+    /**
      * Infrastructure priority: once the power grid is sorted past the
      * configured solar level, the robot factory, shipyard and research lab
      * outrank the economy lines — the mines only get a slot once the trio is
