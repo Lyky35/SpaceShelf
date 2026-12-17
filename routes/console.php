@@ -11,6 +11,7 @@ use OGame\Console\Commands\Scheduler\ExpireDiplomacyWars;
 use OGame\Console\Commands\Scheduler\GenerateAllianceHighscores;
 use OGame\Console\Commands\Scheduler\GenerateHighscoreRanks;
 use OGame\Console\Commands\Scheduler\GenerateHighscores;
+use OGame\Console\Commands\Scheduler\PurgeInactiveAccounts;
 use OGame\Console\Commands\Scheduler\RecordScoreHistory;
 use OGame\Console\Commands\Scheduler\ResetDebrisFields;
 
@@ -78,6 +79,12 @@ Schedule::command(TickBots::class)->everyMinute()->withoutOverlapping(5);
 // time while the roll itself is staggered per bot. Runs after the 03:00
 // destroyed-planet purge.
 Schedule::command(BotPopulation::class)->dailyAt('04:00')->withoutOverlapping();
+
+// Inactive account purge: permanently delete non-admin accounts with no
+// login activity for the configured window (35 days by default, matching
+// the bot deletion window). Bots are exempt — their lifecycle runs through
+// BotPopulation. Runs after the 04:00 bot population pass.
+Schedule::command(PurgeInactiveAccounts::class)->dailyAt('04:30')->withoutOverlapping();
 
 // Bot diplomacy: groups alliance-less bots that share a war enemy and
 // founds themed alliances around them (fork-original, see DIPLOMACY-PLAN D-7).

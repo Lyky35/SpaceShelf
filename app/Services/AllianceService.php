@@ -1037,6 +1037,70 @@ class AllianceService
     }
 
     /**
+     * Hand off (or disband) any alliance founded by the given user before
+     * its account leaves. The alliances row cascades off founder_user_id,
+     * so a founding account that simply vanished would take its whole
+     * alliance with it. Successor is the remaining member with the best
+     * general score; an alliance with no remaining members is disbanded.
+     *
+     * Deliberately mirrors passOnAlliance()'s writes minus its right-hand
+     * permission gate — this is account housekeeping (bot retirement and
+     * inactive-account purge), not a player-initiated transfer.
+     *
+     * @param int $userId
+     * @return void
+     */
+    public function handOffFounderAlliances(int $userId): void
+    {
+        $alliances = Alliance::query()->where('founder_user_id', $userId)->get();
+
+        foreach ($alliances as $alliance) {
+            $successors = AllianceMember::query()
+                ->where('alliance_id', $alliance->id)
+                ->where('user_id', '!=', $userId)
+                ->get();
+
+            if ($successors->isEmpty()) {
+                // Members' users.alliance_id is cleared by the FK set-null.
+                Alliance::destroy($alliance->id);
+
+                Log::info(sprintf('Alliance %d disbanded: founding user %d left alone.', $alliance->id, $userId));
+
+                continue;
+            }
+
+            $best = $successors->first();
+            $bestScore = (int) Highscore::query()->where('player_id', $best->user_id)->value('general');
+
+            foreach ($successors as $candidate) {
+                $score = (int) Highscore::query()->where('player_id', $candidate->user_id)->value('general');
+
+                if ($score > $bestScore || ($score === $bestScore && $candidate->user_id < $best->user_id)) {
+                    $best = $candidate;
+                    $bestScore = $score;
+                }
+            }
+
+            $alliance->founder_user_id = (int) $best->user_id;
+            $alliance->save();
+
+            // Founder status is rank-less in this model; strip the custom
+            // rank from the new founder (same as passOnAlliance).
+            if ($best->rank_id !== null) {
+                $best->rank_id = null;
+                $best->save();
+            }
+
+            Log::info(sprintf(
+                'Alliance %d passed from departing user %d to member %d.',
+                $alliance->id,
+                $userId,
+                $best->user_id
+            ));
+        }
+    }
+
+    /**
      * Update alliance tag.
      *
      * @param int $allianceId
