@@ -4,13 +4,27 @@ namespace Tests;
 
 use Illuminate\Contracts\Console\Kernel;
 use Illuminate\Foundation\Application;
+use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Foundation\Testing\TestCase as BaseTestCase;
 use Illuminate\Support\Facades\DB;
 use OGame\Models\Planet\Coordinate;
 use OGame\Services\SettingsService;
 
+/**
+ * Base class for every test.
+ *
+ * Each test runs inside a database transaction that is rolled back on
+ * teardown. The suite therefore reads the live server settings (and
+ * whatever the universe currently holds) but can never persist a change
+ * to them: settings pinned by a test — economy speed, repair rates,
+ * planet amounts — are transaction-scoped, so a live game sharing this
+ * database never sees them, and even a crashed run leaves the database
+ * untouched because MySQL rolls back the dropped connection.
+ */
 abstract class TestCase extends BaseTestCase
 {
+    use DatabaseTransactions;
+
     /**
      * Creates the application.
      *
