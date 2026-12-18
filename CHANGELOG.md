@@ -1,3 +1,74 @@
+0.17.8
+======
+December 18, 2026
+
+Features
+--------
+* Safety-net sweeper for overdue fleet missions (fork-original,
+  best-effort, NOT documented upstream): missions resolve lazily on the
+  owner's next tick, so accounts that stop ticking — dormant players,
+  bots on population hiatus — left attacks, transports and espionage
+  probes parked past their arrival time, sometimes for weeks, and
+  because nothing ever attempted them the failure quarantine never
+  engaged either. The new spaceshelf:scheduler:process-overdue-missions
+  command (every five minutes) sweeps accounts whose missions are more
+  than 15 minutes overdue through the exact processing path a normal
+  tick uses — row locks, savepoint isolation and the three-strike
+  quarantine included — oldest backlog first, capped at 50 accounts per
+  run. Readiness mirrors the engine's own rule (arrival plus holding
+  time), and a swept mission resolves against current state, the same
+  behaviour as any late tick.
+* Daily purge of inactive accounts (fork-original, best-effort, NOT
+  documented upstream): the 35-day deletion window only ever applied to
+  bots, so abandoned human accounts — and test artifacts from suite
+  runs — piled up forever, some of them sitting on the public
+  highscores. The new spaceshelf:scheduler:purge-inactive-accounts
+  command (04:30, after the 04:00 bot population pass) permanently
+  deletes non-admin accounts with no web activity for
+  accounts.inactive_delete_days (default 35, matching the bot deletion
+  window), measured from registration for accounts that never logged
+  in. Bots keep their own lifecycle via BotPopulation.
+
+Bug Fixes
+---------
+* Salvage corps prerequisite research now runs ahead of the lab
+  discipline floor: the floor (any line at level 7 keeps the lab at 8)
+  paused the whole research phase — including the salvage corps
+  prerequisite errand — so a gated bot with lab 6 could not research the
+  shielding technology its recycler path required, and the stall could
+  stretch indefinitely while probe spam kept draining crystal. The
+  floor still paces the normal priority list as before.
+* Every test runs in a rolled-back transaction: the suite shared the
+  live database with no isolation and unit-test settings writes
+  persisted — a suite run had silently reverted the admin-tuned defense
+  repair rate — while test users, planets and messages accumulated in
+  the live database. The base TestCase now wraps every test in
+  DatabaseTransactions, so the suite can never change the live server.
+
+Bots
+----
+* Fleet policy is now per behavior profile: collectors turtle with
+  cruisers, battleships and rare deathstars, generals hunt with the
+  full heavy line and discoverers balance the heavy and light lines.
+  The draw respects the class-ship stock caps, the standing transport
+  bank switches to large cargos once shipyard 4 and combustion drive 6
+  are met (ten times the hold per queue slot), and the recycle standby
+  target rises from 2 to 4. Generals keep a token planetary defense
+  bias (0.25) but under the new defense_depth_min_bias (0.3) never
+  build the dome/ABM depth layer, reserving the missile silo for the
+  interplanetary bank.
+* Scouting became a trickle instead of a treadmill: probe builds are
+  paced by a 0.25 dice rather than refilled below target every visit
+  (losses to counter-espionage were an economy-wide crystal drain),
+  intel ages out after 24 hours instead of 12, a quarter of visits skip
+  scouting outright, and the probe choices lean to lone pings and
+  textbook 2s. Per-profile scouting activity: collector 0.3,
+  discoverer 0.7, general 1.0.
+* Recyclers clear debris on their own planets before travel runs and
+  chase remembered battlefields up to 170 systems out (same galaxy).
+  The no-peeking design is untouched: bots still only chase fields
+  their own battle or spy reports remember (at most 6 hours old).
+
 0.17.7
 ======
 December 14, 2026
