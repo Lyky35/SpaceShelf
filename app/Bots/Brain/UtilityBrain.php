@@ -917,12 +917,16 @@ final class UtilityBrain implements BotBrain
         // counter-espionage eats probes faster than an every-visit refill
         // can pay for, and at 1000 crystal a probe that refill is an
         // economy-wide crystal drain. A trickle below the loss rate keeps
-        // the supply thin and self-sustaining.
+        // the supply thin and self-sustaining. The hard cap is the outer
+        // rail: once probes in stock plus pending orders reach
+        // probe_hard_cap, no further probe ever queues, whatever the
+        // stock target says.
         if (
             (int) $planet->getPlanetId() === $this->homePlanetId($snapshot) &&
             $personality->aggression >= (float) config('bots.war.min_aggression_spy', 0.2) &&
             $snapshot->player->getEffectiveEspionageLevel() >= (int) config('bots.war.spy.min_espionage_level', 1) &&
             $this->probeStock($snapshot) < (int) config('bots.war.spy.probe_stock_target', 3) &&
+            $this->probeCapHeadroom($snapshot, $planet) &&
             random_int(1, 100) <= (int) round((float) config('bots.war.spy.probe_build_chance', 1.0) * 100)
         ) {
             $actions += $this->queueUnits($planet, 'espionage_probe', 1, withReserve: true);
@@ -986,6 +990,38 @@ final class UtilityBrain implements BotBrain
         }
 
         return $stock;
+    }
+
+    /**
+     * Probe production headroom under the hard cap (fork-original,
+     * best-effort): the bot's probe supply is everything it owns or has
+     * ordered — probes in stock across all planets, orders still pending
+     * in the home shipyard (probes are only ever built there), and probes
+     * in flight on its own mission legs. Once that reaches the cap the
+     * brain never queues another probe, whatever the stock target says —
+     * a rail against probe hoarding. Each probe sits on exactly one
+     * unprocessed mission row at a time, so the in-flight sum never
+     * double-counts. A cap below one disables the rail.
+     */
+    private function probeCapHeadroom(BrainSnapshot $snapshot, PlanetService $planet): bool
+    {
+        $cap = (int) config('bots.war.spy.probe_hard_cap', 25);
+        if ($cap < 1) {
+            return true;
+        }
+
+        $pending = (int) UnitQueue::where('planet_id', $planet->getPlanetId())
+            ->where('object_id', ObjectService::getObjectByMachineName('espionage_probe')->id)
+            ->where('processed', 0)
+            ->sum('object_amount');
+
+        $inFlight = (int) FleetMission::where('user_id', $snapshot->player->getId())
+            ->where('espionage_probe', '>', 0)
+            ->where('processed', 0)
+            ->where('canceled', 0)
+            ->sum('espionage_probe');
+
+        return $this->probeStock($snapshot) + $pending + $inFlight < $cap;
     }
 
     /**

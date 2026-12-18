@@ -342,6 +342,132 @@ class BotWarAITest extends IsolatedAccountTestCase
         $this->assertSame(1, $pendingProbes(), 'An eligible visit that wins the build roll must queue the probe.');
     }
 
+    /**
+     * The probe hard cap (fork-original, best-effort) is the outer rail on
+     * probe production: with the stock target raised past the cap and the
+     * build dice on, a bot whose probe supply already reached the cap never
+     * queues another probe, however eligible the visit. Scouting activity
+     * is pinned off so no live neighbour can eat probes mid-test.
+     */
+    public function testProbeHardCapStopsProductionAtTheCap(): void
+    {
+        $bot = $this->createBot('collector');
+        $player = $this->reloadPlayer($bot);
+        $home = $this->homePlanet($player);
+
+        $this->setPlanetLevel($home, 'shipyard', 3);
+        $player->setResearchLevel('combustion_drive', 3);
+        $player->setResearchLevel('espionage_technology', 2);
+        $home->addResources(new Resources(500_000, 500_000, 200_000, 0));
+
+        // Open the build gate fully — stock target above the cap, dice on —
+        // so only the hard cap can stop the queue.
+        config([
+            'bots.war.spy.activity.collector' => 0.0,
+            'bots.war.spy.probe_stock_target' => 40,
+            'bots.war.spy.probe_build_chance' => 1.0,
+            'bots.war.spy.probe_hard_cap' => 25,
+        ]);
+
+        $home->addUnit('espionage_probe', 25);
+        $this->playOnce($bot);
+
+        $probeId = ObjectService::getObjectByMachineName('espionage_probe')->id;
+        $pendingProbes = (int) UnitQueue::where('planet_id', $home->getPlanetId())
+            ->where('object_id', $probeId)
+            ->where('processed', 0)
+            ->sum('object_amount');
+
+        $this->assertSame(0, $pendingProbes, 'The hard cap must stop probe production once stock reaches the cap.');
+    }
+
+    /**
+     * Pending shipyard orders count toward the probe hard cap: a visit may
+     * fill the last headroom slot, but the next visit must not overshoot
+     * the cap with an order for a probe that is still being built.
+     */
+    public function testProbeHardCapCountsPendingOrders(): void
+    {
+        $bot = $this->createBot('collector');
+        $player = $this->reloadPlayer($bot);
+        $home = $this->homePlanet($player);
+
+        $this->setPlanetLevel($home, 'shipyard', 3);
+        $player->setResearchLevel('combustion_drive', 3);
+        $player->setResearchLevel('espionage_technology', 2);
+
+        config([
+            'bots.war.spy.activity.collector' => 0.0,
+            'bots.war.spy.probe_stock_target' => 40,
+            'bots.war.spy.probe_build_chance' => 1.0,
+            'bots.war.spy.probe_hard_cap' => 25,
+        ]);
+
+        $probeId = ObjectService::getObjectByMachineName('espionage_probe')->id;
+        $pendingProbes = fn (): int => (int) UnitQueue::where('planet_id', $home->getPlanetId())
+            ->where('object_id', $probeId)
+            ->where('processed', 0)
+            ->sum('object_amount');
+
+        // One slot of headroom under the cap (24 in stock, yard empty):
+        // the visit fills it.
+        $home->addUnit('espionage_probe', 24);
+        $home->addResources(new Resources(500_000, 500_000, 200_000, 0));
+        $this->playOnce($bot);
+        $this->assertSame(1, $pendingProbes(), 'The last headroom slot under the cap must queue a probe.');
+
+        // The order is still pending: 24 in stock + 1 in the yard is the
+        // cap, so the next visit must not overshoot.
+        $home->addResources(new Resources(500_000, 500_000, 200_000, 0));
+        $this->playOnce($bot);
+        $this->assertSame(1, $pendingProbes(), 'Pending probe orders must count toward the hard cap.');
+    }
+
+    /**
+     * Probes in flight on the bot's own missions count toward the hard cap:
+     * with 23 in stock and 2 on an unprocessed spy mission the supply is at
+     * the cap, so the visit must not queue another probe even though the
+     * stock alone is below it.
+     */
+    public function testProbeHardCapCountsProbesInFlight(): void
+    {
+        $bot = $this->createBot('collector');
+        $player = $this->reloadPlayer($bot);
+        $home = $this->homePlanet($player);
+
+        $this->setPlanetLevel($home, 'shipyard', 3);
+        $player->setResearchLevel('combustion_drive', 3);
+        $player->setResearchLevel('espionage_technology', 2);
+        $home->addResources(new Resources(500_000, 500_000, 200_000, 0));
+
+        config([
+            'bots.war.spy.activity.collector' => 0.0,
+            'bots.war.spy.probe_stock_target' => 40,
+            'bots.war.spy.probe_build_chance' => 1.0,
+            'bots.war.spy.probe_hard_cap' => 25,
+        ]);
+
+        $home->addUnit('espionage_probe', 23);
+        $inFlight = new FleetMission();
+        $inFlight->user_id = $bot->user_id;
+        $inFlight->planet_id_from = $home->getPlanetId();
+        $inFlight->mission_type = 6;
+        $inFlight->espionage_probe = 2;
+        $inFlight->time_departure = (int) Date::now()->subMinutes(5)->timestamp;
+        $inFlight->time_arrival = (int) Date::now()->addHours(2)->timestamp;
+        $inFlight->save();
+
+        $this->playOnce($bot);
+
+        $probeId = ObjectService::getObjectByMachineName('espionage_probe')->id;
+        $pendingProbes = (int) UnitQueue::where('planet_id', $home->getPlanetId())
+            ->where('object_id', $probeId)
+            ->where('processed', 0)
+            ->sum('object_amount');
+
+        $this->assertSame(0, $pendingProbes, 'Probes in flight must count toward the hard cap.');
+    }
+
     public function testRaidsRichTargetWithFreshIntel(): void
     {
         $this->forceRaidRoll();

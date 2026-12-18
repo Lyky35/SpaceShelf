@@ -309,6 +309,14 @@ return [
             // old every-visit build.
             'probe_build_chance' => 0.25,
 
+            // Absolute ceiling on probe production (fork-original,
+            // best-effort): once a bot's probe supply — probes in stock,
+            // orders still pending in the shipyard, and probes in flight on
+            // its own missions — reaches this number, no further probe is
+            // ever queued, whatever the stock target above says. A safety
+            // rail against probe hoarding.
+            'probe_hard_cap' => 25,
+
             // Re-scan coordinates whose intel is older than this (hours);
             // each check jitters the deadline by +/- ttl_jitter so refresh
             // times never march on a metronome. A day, not half a day: the
