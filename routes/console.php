@@ -11,6 +11,7 @@ use OGame\Console\Commands\Scheduler\ExpireDiplomacyWars;
 use OGame\Console\Commands\Scheduler\GenerateAllianceHighscores;
 use OGame\Console\Commands\Scheduler\GenerateHighscoreRanks;
 use OGame\Console\Commands\Scheduler\GenerateHighscores;
+use OGame\Console\Commands\Scheduler\ProcessOverdueMissions;
 use OGame\Console\Commands\Scheduler\PurgeInactiveAccounts;
 use OGame\Console\Commands\Scheduler\RecordScoreHistory;
 use OGame\Console\Commands\Scheduler\ResetDebrisFields;
@@ -67,6 +68,14 @@ Schedule::command(DarkMatterRegenerateCommand::class)->everyFiveMinutes()->witho
 
 // Reset diplomacy wars (fork-original 7-day declared wars) back to neutral.
 Schedule::command(ExpireDiplomacyWars::class)->everyFiveMinutes()->withoutOverlapping();
+
+// Safety-net mission sweeper (fork-original, best-effort, NOT documented
+// upstream): fleet missions resolve lazily on the owner's next tick, so
+// accounts that stop ticking (dormant players, bots on population hiatus)
+// would otherwise leave fleets frozen past their arrival time. This sweeps
+// missions overdue beyond the grace period through the same processing path
+// a normal tick uses, including per-mission failure quarantine.
+Schedule::command(ProcessOverdueMissions::class)->everyFiveMinutes()->withoutOverlapping();
 
 // Dispatch bot player heartbeats; individual bots reschedule themselves with
 // randomized gaps so activity is naturally smeared across the day. The short
