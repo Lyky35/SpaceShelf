@@ -1632,6 +1632,144 @@ class BotWarAITest extends IsolatedAccountTestCase
         $this->assertNotNull($mission, 'Even mild profiles take a swipe at AFK accounts.');
     }
 
+    /**
+     * A confirmed empty AFK farm gets the transport bank, not the war
+     * fleet: the bot fields zero military ships, so the raid can only
+     * happen if the cargo rides the attack mission alone (fork-original
+     * cargo raid).
+     */
+    public function testCargoRaidFarmsConfirmedEmptyAfkFarmWithoutWarFleet(): void
+    {
+        $this->forceRaidRoll();
+
+        $bot = $this->createBot('general');
+        $player = $this->reloadPlayer($bot);
+
+        [$target, $targetUserId] = $this->createForeignTarget($player);
+        $target->addResources(new Resources(150000, 90000, 0, 0));
+        $this->makeInactive($targetUserId);
+
+        $this->setScore((int) $bot->user_id, 50000);
+        $this->setScore($targetUserId, 5000);
+        // Deep report: ships AND defenses both seen, both empty.
+        $this->createSpyIntel($player, $target, [
+            'metal' => 150000,
+            'crystal' => 90000,
+            'deuterium' => 0,
+        ]);
+
+        // Cargo only — the bot fields no military ship at all, and the
+        // large-cargo bank sits exactly at its standing target so no
+        // logistics or bank rebuild can steal the transports.
+        $home = $this->homePlanet($player);
+        $home->addUnit('large_cargo', 5);
+        $home->addResources(new Resources(0, 0, 100000, 0));
+
+        $this->playOnce($bot);
+
+        $coords = $target->getPlanetCoordinates();
+        $mission = FleetMission::where('user_id', $bot->user_id)
+            ->where('mission_type', 1)
+            ->where('galaxy_to', $coords->galaxy)
+            ->where('system_to', $coords->system)
+            ->where('position_to', $coords->position)
+            ->first();
+
+        $this->assertNotNull($mission, 'A confirmed empty AFK farm must be worth a cargo raid.');
+        $this->assertGreaterThan(0, (int) $mission->large_cargo, 'The cargo bank must ride the loot run.');
+        $this->assertSame(
+            0,
+            (int) $mission->light_fighter + (int) $mission->heavy_fighter + (int) $mission->cruiser,
+            'The war fleet must stay home for an empty base.',
+        );
+    }
+
+    /**
+     * The cargo raid needs a confirmed empty base: a reported gun battery
+     * means the transports would fly into a fight — no cargo raid, and
+     * this bot fields no war fleet to fall back on, so nothing launches.
+     */
+    public function testCargoRaidSkipsFarmWithReportedDefenses(): void
+    {
+        $this->forceRaidRoll();
+
+        $bot = $this->createBot('general');
+        $player = $this->reloadPlayer($bot);
+
+        [$target, $targetUserId] = $this->createForeignTarget($player);
+        $target->addResources(new Resources(150000, 90000, 0, 0));
+        $this->makeInactive($targetUserId);
+
+        $this->setScore((int) $bot->user_id, 50000);
+        $this->setScore($targetUserId, 5000);
+        $this->createSpyIntel($player, $target, [
+            'metal' => 150000,
+            'crystal' => 90000,
+            'deuterium' => 0,
+        ], [], ['rocket_launcher' => 2000]);
+
+        $home = $this->homePlanet($player);
+        $home->addUnit('large_cargo', 5);
+        $home->addResources(new Resources(0, 0, 100000, 0));
+
+        $this->playOnce($bot);
+
+        $coords = $target->getPlanetCoordinates();
+        $this->assertSame(
+            0,
+            FleetMission::where('user_id', $bot->user_id)
+                ->where('mission_type', 1)
+                ->where('galaxy_to', $coords->galaxy)
+                ->where('system_to', $coords->system)
+                ->where('position_to', $coords->position)
+                ->count(),
+            'Transports must not fly into a reported battery.',
+        );
+    }
+
+    /**
+     * Shallow intel never qualifies for a cargo raid: a one-probe report
+     * shows resources only — ships and defenses stay null, not zero — so
+     * the bot cannot know the base is empty and the transports stay home.
+     */
+    public function testCargoRaidNeedsDeepIntel(): void
+    {
+        $this->forceRaidRoll();
+
+        $bot = $this->createBot('general');
+        $player = $this->reloadPlayer($bot);
+
+        [$target, $targetUserId] = $this->createForeignTarget($player);
+        $target->addResources(new Resources(150000, 90000, 0, 0));
+        $this->makeInactive($targetUserId);
+
+        $this->setScore((int) $bot->user_id, 50000);
+        $this->setScore($targetUserId, 5000);
+        $this->createSpyIntel($player, $target, [
+            'metal' => 150000,
+            'crystal' => 90000,
+            'deuterium' => 0,
+        ], null, []);
+
+        $home = $this->homePlanet($player);
+        $home->addUnit('large_cargo', 5);
+        $home->addResources(new Resources(0, 0, 100000, 0));
+
+        $this->playOnce($bot);
+
+        $coords = $target->getPlanetCoordinates();
+        $this->assertSame(
+            0,
+            FleetMission::where('user_id', $bot->user_id)
+                ->where('mission_type', 1)
+                ->where('galaxy_to', $coords->galaxy)
+                ->where('system_to', $coords->system)
+                ->where('position_to', $coords->position)
+                ->count(),
+            'Shallow intel must not send transports blind.',
+        );
+    }
+
     public function testDefendedFarmTargetDrawsMissileSoftening(): void
     {
         $this->forceRaidRoll();

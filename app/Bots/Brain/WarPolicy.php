@@ -701,7 +701,21 @@ final class WarPolicy
             }
         }
 
-        if ($from === null) {
+        // The cargo bank for empty-base loot runs: the planet whose
+        // transporter hold (large cargos weighted by their bigger capacity)
+        // is the biggest. A cargo raid needs no strike fleet at all.
+        $cargoFrom = null;
+        $bestHold = 0.0;
+        foreach ($snapshot->planets as $planet) {
+            $hold = $this->cargoHold($planet, $player);
+            if ($hold > $bestHold) {
+                $cargoFrom = $planet;
+                $bestHold = $hold;
+            }
+        }
+
+        $cargoRaids = $farming && (bool) config('bots.war.farm.cargo_raid', true);
+        if ($from === null && !($cargoRaids && $cargoFrom !== null)) {
             return 0;
         }
 
@@ -783,6 +797,46 @@ final class WarPolicy
             if ($intel === null) {
                 continue;
             }
+
+            // Cargo raid (fork-original, best-effort, NOT documented
+            // upstream): an AFK farm whose latest deep report saw an empty
+            // base — no ships, no defenses — gets the transport bank alone.
+            // Nothing fights back, so the war fleet stays home and the
+            // cargo rides the attack mission; the loot cap is the hold
+            // itself. Shallow intel never qualifies — transports must never
+            // fly blind — and if the bank cannot pay the fuel the target
+            // falls through to the war fleet below.
+            if (
+                $cargoRaids
+                && $target->inactive
+                && $cargoFrom !== null
+                && $this->intelShowsEmptyBase($intel)
+            ) {
+                $cargoUnits = $this->cargoRaidFleet($cargoFrom, $player, $loot);
+                if ($cargoUnits !== null) {
+                    $consumption = $fleetMissionService->calculateConsumption(
+                        $cargoFrom,
+                        $cargoUnits,
+                        $target->coordinate,
+                        0,
+                        10.0,
+                    );
+                    if ($cargoFrom->getResources()->deuterium->get() >= $consumption) {
+                        $cargoMission = $this->dispatchMission(
+                            $cargoFrom,
+                            self::MISSION_TYPE_ATTACK,
+                            $target->coordinate,
+                            PlanetType::Planet,
+                            $cargoUnits,
+                        );
+                        if ($cargoMission !== null) {
+                            $missions++;
+                            continue;
+                        }
+                    }
+                }
+            }
+
             $intelFleet = $this->intelDefenderFleet($targetPlanet, $intel, $now);
 
             // One overconfidence roll per target: when every sim says no,
@@ -795,6 +849,13 @@ final class WarPolicy
             // the biggest fleet we would send, and only its simulation
             // decides whether a target is simply unbeatable for us.
             $largestFractionKey = array_key_last($fractions);
+
+            // Without a strike fleet there is no military fraction to try —
+            // the cargo raid above was the only option this visit, and it
+            // either launched (continued out) or could not.
+            if ($from === null) {
+                continue;
+            }
 
             foreach ($fractions as $fractionKey => $fraction) {
                 $units = $this->strikeFleet($from, (float) $fraction);
@@ -1064,6 +1125,75 @@ final class WarPolicy
         }
 
         $units->addUnit($cargo, (int) min($cargoCount, max(1, (int) ceil($loot / $capacity))));
+    }
+
+    /**
+     * Whether the report actually saw an empty base: both the ship list
+     * and the defense list are present — a deep enough scan that saw
+     * nothing — and show zero. Shallow reports leave those fields null
+     * and never qualify: transports must never fly blind. Missiles count
+     * as defenses — they do fire in a battle.
+     */
+    private function intelShowsEmptyBase(EspionageReport $intel): bool
+    {
+        $ships = $intel->ships;
+        $defense = $intel->defense;
+
+        if (!is_array($ships) || !is_array($defense)) {
+            return false;
+        }
+
+        return array_sum($ships) === 0 && array_sum($defense) === 0;
+    }
+
+    /**
+     * The cargo bank for an empty-base loot run: just enough transporters
+     * to carry the expected loot home — the standing large-cargo bank
+     * first, small cargos as the fallback. Null when the planet fields
+     * neither.
+     */
+    private function cargoRaidFleet(PlanetService $from, PlayerService $player, float $loot): UnitCollection|null
+    {
+        foreach (['large_cargo', 'small_cargo'] as $machineName) {
+            $count = $from->getShipUnits()->getAmountByMachineName($machineName);
+            if ($count <= 0) {
+                continue;
+            }
+
+            $cargo = ObjectService::getUnitObjectByMachineName($machineName);
+            $capacity = (int) $cargo->properties->capacity->calculate($player)->totalValue;
+            if ($capacity <= 0) {
+                continue;
+            }
+
+            $units = new UnitCollection();
+            $units->addUnit($cargo, min($count, max(1, (int) ceil($loot / $capacity))));
+
+            return $units;
+        }
+
+        return null;
+    }
+
+    /**
+     * Total loot a planet's transporters can carry home: every large and
+     * small cargo multiplied by its hold.
+     */
+    private function cargoHold(PlanetService $planet, PlayerService $player): float
+    {
+        $shipUnits = $planet->getShipUnits();
+        $hold = 0.0;
+        foreach (['large_cargo', 'small_cargo'] as $machineName) {
+            $amount = $shipUnits->getAmountByMachineName($machineName);
+            if ($amount <= 0) {
+                continue;
+            }
+
+            $capacity = ObjectService::getUnitObjectByMachineName($machineName)->properties->capacity->calculate($player)->totalValue;
+            $hold += $amount * (float) $capacity;
+        }
+
+        return $hold;
     }
 
     /**

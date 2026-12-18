@@ -438,6 +438,14 @@ return [
             // Loot floor for AFK targets (vs loot.min_value): farm them
             // until the reports show nothing worth collecting.
             'min_loot' => 2000,
+
+            // Cargo raids on confirmed empty bases (fork-original,
+            // best-effort, NOT documented upstream): when the latest deep
+            // report on an AFK farm shows no ships and no defenses, the
+            // transport bank flies the loot run alone — no war fleet, no
+            // battle to simulate, nothing to lose but the fuel. Shallow or
+            // stale intel never qualifies: transports must never fly blind.
+            'cargo_raid' => true,
         ],
 
         'loot' => [
