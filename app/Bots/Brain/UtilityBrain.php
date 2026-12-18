@@ -900,13 +900,19 @@ final class UtilityBrain implements BotBrain
         // Crawlers raise mine output; the engine caps the bonus at 8 crawlers
         // per total mine level, so grow the stock toward that usable cap.
         // Only Collector accounts may build them (engine character-class
-        // gate in ObjectService::objectCharacterClassMet).
+        // gate in ObjectService::objectCharacterClassMet). The build dice
+        // pace production — the cap sits far above any starter stock, and
+        // an every-visit builder would spend whole shipyard visits on the
+        // same hull — and pending orders count toward the cap like stock:
+        // crawlers past the cap earn energy debt and no output, so the
+        // yard never doubles up past it.
         $crawlerCap = $this->crawlerCap($planet);
 
         if (
             $crawlerCap > 0 &&
             $this->isCollectorClass($snapshot) &&
-            $planet->getShipUnits()->getAmountByMachineName('crawler') < $crawlerCap
+            $planet->getShipUnits()->getAmountByMachineName('crawler') + $this->pendingCrawlers($planet) < $crawlerCap &&
+            random_int(1, 100) <= (int) round((float) config('bots.harvest.crawler_build_chance', 0.35) * 100)
         ) {
             $actions += $this->queueUnits($planet, 'crawler', (int) config('bots.harvest.batch_size', 10), withReserve: true);
         }
@@ -1036,6 +1042,20 @@ final class UtilityBrain implements BotBrain
         );
 
         return $mineLevels * (int) config('bots.harvest.crawlers_per_mine_level', 8);
+    }
+
+    /**
+     * Crawler orders still pending in this planet's shipyard. They count
+     * toward the usable cap just like delivered stock (fork-original rail,
+     * best-effort): crawlers beyond the cap add energy debt and no output,
+     * so a queued batch must stop the next visit from re-queuing.
+     */
+    private function pendingCrawlers(PlanetService $planet): int
+    {
+        return (int) UnitQueue::where('planet_id', $planet->getPlanetId())
+            ->where('object_id', ObjectService::getObjectByMachineName('crawler')->id)
+            ->where('processed', 0)
+            ->sum('object_amount');
     }
 
     /**

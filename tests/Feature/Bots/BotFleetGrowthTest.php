@@ -291,6 +291,10 @@ class BotFleetGrowthTest extends IsolatedAccountTestCase
      */
     public function testQueuesCrawlersUpToUsableCap(): void
     {
+        // The build dice pace crawler production; pin them to every visit
+        // so this test exercises the cap, not the roll.
+        config(['bots.harvest.crawler_build_chance' => 1.0]);
+
         // Crawlers are Collector-class ships; the engine refuses the build
         // order for any other class.
         $bot = $this->createBot('collector');
@@ -331,6 +335,94 @@ class BotFleetGrowthTest extends IsolatedAccountTestCase
                 ->where('object_id', $crawlerId)
                 ->exists(),
             'Crawlers beyond the usable bonus cap were queued.',
+        );
+    }
+
+    /**
+     * The build dice pace crawler production: with the chance pinned to
+     * zero, a Collector with plenty of room under the usable cap orders no
+     * crawlers at all on the visit — the shipyard stays on other hulls.
+     */
+    public function testCrawlerBuildDiceCanHoldTheYard(): void
+    {
+        config(['bots.harvest.crawler_build_chance' => 0.0]);
+
+        $bot = $this->createBot('collector');
+        $player = $this->reloadPlayer($bot);
+        $home = $player->planets->first();
+        $this->assertNotNull($home);
+
+        // Meet the crawler requirements with room far below the cap.
+        $this->setPlanetLevel($home, 'shipyard', 4);
+        $this->setPlanetLevel($home, 'metal_mine', 5);
+        $this->setPlanetLevel($home, 'crystal_mine', 5);
+        $this->setPlanetLevel($home, 'deuterium_synthesizer', 5);
+        $player->setResearchLevel('combustion_drive', 4);
+        $player->setResearchLevel('armor_technology', 4);
+        $player->setResearchLevel('laser_technology', 4);
+        $home->addResources(new Resources(500000, 500000, 500000, 0));
+
+        $this->playOnce($bot);
+
+        $this->assertFalse(
+            UnitQueue::where('planet_id', $home->getPlanetId())
+                ->where('object_id', ObjectService::getObjectByMachineName('crawler')->id)
+                ->exists(),
+            'Crawlers were queued despite the build dice being pinned to zero.',
+        );
+    }
+
+    /**
+     * Pending crawler orders count toward the usable cap (fork-original
+     * rail): once stock plus the pending batch reaches the cap, the next
+     * visit orders nothing more — crawlers past the cap would burn energy
+     * for no output, so the yard must not double up.
+     */
+    public function testPendingCrawlerOrdersCountTowardTheCap(): void
+    {
+        config(['bots.harvest.crawler_build_chance' => 1.0]);
+
+        $bot = $this->createBot('collector');
+        $player = $this->reloadPlayer($bot);
+        $home = $player->planets->first();
+        $this->assertNotNull($home);
+
+        // 15 mine levels → usable cap 120. Stock 115 leaves room for
+        // exactly one batch under the cap.
+        $this->setPlanetLevel($home, 'shipyard', 4);
+        $this->setPlanetLevel($home, 'metal_mine', 5);
+        $this->setPlanetLevel($home, 'crystal_mine', 5);
+        $this->setPlanetLevel($home, 'deuterium_synthesizer', 5);
+        $player->setResearchLevel('combustion_drive', 4);
+        $player->setResearchLevel('armor_technology', 4);
+        $player->setResearchLevel('laser_technology', 4);
+        $home->addResources(new Resources(500000, 500000, 500000, 0));
+        $home->addUnit('crawler', 115);
+
+        $crawlerId = ObjectService::getObjectByMachineName('crawler')->id;
+
+        // First visit: 115 in stock, nothing pending → one batch queued.
+        $this->playOnce($bot);
+        $this->assertSame(
+            10,
+            (int) UnitQueue::where('planet_id', $home->getPlanetId())
+                ->where('object_id', $crawlerId)
+                ->where('processed', 0)
+                ->sum('object_amount'),
+            'The first visit should queue one crawler batch.',
+        );
+
+        // Second visit: 115 stock + 10 pending = 125 ≥ cap 120 → nothing
+        // new, even though the dice are pinned to every visit.
+        $this->playOnce($bot);
+
+        $this->assertSame(
+            10,
+            (int) UnitQueue::where('planet_id', $home->getPlanetId())
+                ->where('object_id', $crawlerId)
+                ->where('processed', 0)
+                ->sum('object_amount'),
+            'Pending crawlers must count toward the usable cap — no second batch.',
         );
     }
 }

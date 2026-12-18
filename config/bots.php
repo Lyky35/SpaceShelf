@@ -195,6 +195,15 @@ return [
 
         // Crawler batch size queued per visit.
         'batch_size' => 10,
+
+        // Chance an eligible visit even considers crawler orders. The
+        // usable cap sits far above any starter stock (8 per mine level),
+        // so an every-visit builder spends whole shipyard visits on the
+        // same hull while mines and labs wait. The dice keep the trickle
+        // going without the crawl queue dominating production; pending
+        // orders already count toward the cap, so the yard never doubles
+        // up past it. 1.0 restores the old every-visit build, 0 disables.
+        'crawler_build_chance' => 0.35,
     ],
 
     // Auctioneer (fork-original, best-effort — NOT a documented upstream
