@@ -303,10 +303,13 @@ class BotFleetGrowthTest extends IsolatedAccountTestCase
         $this->assertNotNull($home);
 
         // Meet the crawler requirements and give the planet a small mine base.
+        // The solar plant keeps the power headroom over the crawler gate —
+        // a power-short planet never queues crawlers (50 energy each).
         $this->setPlanetLevel($home, 'shipyard', 4);
         $this->setPlanetLevel($home, 'metal_mine', 5);
         $this->setPlanetLevel($home, 'crystal_mine', 5);
         $this->setPlanetLevel($home, 'deuterium_synthesizer', 5);
+        $this->setPlanetLevel($home, 'solar_plant', 60);
         $player->setResearchLevel('combustion_drive', 4);
         $player->setResearchLevel('armor_technology', 4);
         $player->setResearchLevel('laser_technology', 4);
@@ -352,11 +355,14 @@ class BotFleetGrowthTest extends IsolatedAccountTestCase
         $home = $player->planets->first();
         $this->assertNotNull($home);
 
-        // Meet the crawler requirements with room far below the cap.
+        // Meet the crawler requirements with room far below the cap, and
+        // keep the power headroom over the crawler gate so the dice — not
+        // the power bar — is what this test pins down.
         $this->setPlanetLevel($home, 'shipyard', 4);
         $this->setPlanetLevel($home, 'metal_mine', 5);
         $this->setPlanetLevel($home, 'crystal_mine', 5);
         $this->setPlanetLevel($home, 'deuterium_synthesizer', 5);
+        $this->setPlanetLevel($home, 'solar_plant', 60);
         $player->setResearchLevel('combustion_drive', 4);
         $player->setResearchLevel('armor_technology', 4);
         $player->setResearchLevel('laser_technology', 4);
@@ -388,11 +394,14 @@ class BotFleetGrowthTest extends IsolatedAccountTestCase
         $this->assertNotNull($home);
 
         // 15 mine levels → usable cap 120. Stock 115 leaves room for
-        // exactly one batch under the cap.
+        // exactly one batch under the cap. The solar plant keeps the power
+        // headroom over the crawler gate so the cap — not the power bar —
+        // is what this test pins down.
         $this->setPlanetLevel($home, 'shipyard', 4);
         $this->setPlanetLevel($home, 'metal_mine', 5);
         $this->setPlanetLevel($home, 'crystal_mine', 5);
         $this->setPlanetLevel($home, 'deuterium_synthesizer', 5);
+        $this->setPlanetLevel($home, 'solar_plant', 60);
         $player->setResearchLevel('combustion_drive', 4);
         $player->setResearchLevel('armor_technology', 4);
         $player->setResearchLevel('laser_technology', 4);

@@ -543,6 +543,15 @@ final class UtilityBrain implements BotBrain
      */
     private function buildResearch(PlayerService $player, PlanetService $planet, Personality $personality): int
     {
+        // One research in the queue at a time: while a research is in
+        // flight (on any of the player's planets), no second order stacks
+        // behind it. The single slot paces the lab the way the shipyard cap
+        // paces production — the next line queues on the visit after the
+        // current one finishes. Human players keep the full queue.
+        if ($this->researchQueueService->retrieveQueue($planet)->count() >= 1) {
+            return 0;
+        }
+
         // The salvage corps is only as good as the tech behind it: once the
         // colony gates are open and the standing-corps policy is active, the
         // recycler's research prerequisites come first — the way a human
@@ -906,12 +915,16 @@ final class UtilityBrain implements BotBrain
         // an every-visit builder would spend whole shipyard visits on the
         // same hull — and pending orders count toward the cap like stock:
         // crawlers past the cap earn energy debt and no output, so the
-        // yard never doubles up past it.
+        // yard never doubles up past it. The power-headroom gate keeps the
+        // yard off crawlers while the planet is short: every crawler adds
+        // 50 energy debt, and stacking them onto a red power bar digs the
+        // shortage deeper instead of paying for itself.
         $crawlerCap = $this->crawlerCap($planet);
 
         if (
             $crawlerCap > 0 &&
             $this->isCollectorClass($snapshot) &&
+            $planet->energy()->get() >= (int) config('bots.harvest.crawler_min_energy', 100) &&
             $planet->getShipUnits()->getAmountByMachineName('crawler') + $this->pendingCrawlers($planet) < $crawlerCap &&
             random_int(1, 100) <= (int) round((float) config('bots.harvest.crawler_build_chance', 0.35) * 100)
         ) {

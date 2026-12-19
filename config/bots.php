@@ -810,7 +810,10 @@ return [
         // slots (colonisation) and expedition gates. Items whose
         // prerequisites are unmet or which are too expensive just fall
         // through the list, so a fresh bot still self-paces on computer and
-        // energy tech while it saves up for the chain.
+        // energy tech while it saves up for the chain. The last two entries
+        // are the endgame lines (hyperspace drive and graviton gate the
+        // battlestar and deathstar hulls) — they lead nowhere else in the
+        // list, so without them a whole bot population sits at level 0.
         'priority' => [
             'impulse_drive',
             'espionage_technology',
@@ -826,6 +829,8 @@ return [
             'ion_technology',
             'plasma_technology',
             'intergalactic_research_network',
+            'hyperspace_drive',
+            'graviton_technology',
         ],
 
         // Hard caps per research, scaled by personality (see below).
@@ -844,6 +849,10 @@ return [
             'ion_technology' => 8,
             'plasma_technology' => 6,
             'intergalactic_research_network' => 6,
+            // Endgame lines: fixed caps (no personality scaling) — just
+            // enough depth to unlock the hulls behind them.
+            'hyperspace_drive' => 6,
+            'graviton_technology' => 1,
         ],
 
         // Which personality trait scales which research group's cap. Defense

@@ -9,6 +9,7 @@ use OGame\Factories\PlayerServiceFactory;
 use OGame\Models\Bot;
 use OGame\Models\BuildingQueue;
 use OGame\Models\Resources;
+use OGame\Models\UnitQueue;
 use OGame\Services\BuildingQueueService;
 use OGame\Services\ObjectService;
 use OGame\Services\PlanetService;
@@ -222,5 +223,54 @@ class BotEnergyBalanceTest extends IsolatedAccountTestCase
         $pending = $this->pendingQueue($planet);
         $this->assertNotEmpty($pending, 'Healthy planet must keep building');
         $this->assertNotContains('solar_plant', $pending, 'No solar spam while power covers consumption');
+    }
+
+    /**
+     * Number of pending (processed=0) crawler orders on a planet.
+     */
+    private function pendingCrawlers(PlanetService $planet): int
+    {
+        return UnitQueue::where('planet_id', $planet->getPlanetId())
+            ->where('object_id', ObjectService::getObjectByMachineName('crawler')->id)
+            ->where('processed', 0)
+            ->count();
+    }
+
+    /**
+     * Crawlers eat 50 energy each: while the planet's power headroom sits
+     * under the gate, the build dice never turn them into orders — even
+     * pinned to always-win — and the yard queues again once solar plants
+     * restore the headroom.
+     */
+    public function testCrawlerQueueGatedOnPowerHeadroom(): void
+    {
+        $bot = $this->createBot('collector');
+        $player = $this->reloadPlayer($bot);
+        $planet = $this->homePlanet($player);
+        $this->makePowerShort($planet);
+
+        // Crawler prerequisites: shipyard 4, combustion 4, armor 4, laser 4.
+        $this->setLevel($planet, 'shipyard', 4);
+        $player->setResearchLevel('combustion_drive', 4);
+        $player->setResearchLevel('armor_technology', 4);
+        $player->setResearchLevel('laser_technology', 4);
+
+        // Pin the dice to always-win: only the power gate can stop crawlers.
+        config(['bots.harvest.crawler_build_chance' => 1.0]);
+
+        // Power short: no crawler orders, however the dice roll.
+        $this->playOnce($bot);
+        $this->assertSame(0, $this->pendingCrawlers($planet), 'A power-short planet must not queue crawlers.');
+
+        // Restore the headroom: solar plants flip the balance, a clean unit
+        // queue clears the shortage visit's incidental orders, and plenty
+        // of fighters keeps the fleet-mix branch out of the way — the
+        // crawler branch must get its slot on the next visit.
+        UnitQueue::where('planet_id', $planet->getPlanetId())->where('processed', 0)->delete();
+        $planet->addUnit('light_fighter', 500);
+        $this->setLevel($planet, 'solar_plant', 60);
+
+        $this->playOnce($bot);
+        $this->assertGreaterThan(0, $this->pendingCrawlers($planet), 'With power headroom the crawler dice must queue orders again.');
     }
 }
