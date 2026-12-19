@@ -185,7 +185,7 @@ final class UtilityBrain implements BotBrain
             if ($this->infrastructureMature($planet)) {
                 $actions += $this->buildResearch($player, $planet, $personality);
                 $actions += $this->buildUnits($snapshot, $planet, $personality);
-                $actions += $this->buildDefense($planet, $personality);
+                $actions += $this->buildDefense($planet, $player, $personality);
                 $actions += $this->buildIgmStock($planet, $personality);
                 $actions += $this->buildStructures($planet, $personality);
 
@@ -195,7 +195,7 @@ final class UtilityBrain implements BotBrain
             $actions += $this->buildStructures($planet, $personality);
             $actions += $this->buildResearch($player, $planet, $personality);
             $actions += $this->buildUnits($snapshot, $planet, $personality);
-            $actions += $this->buildDefense($planet, $personality);
+            $actions += $this->buildDefense($planet, $player, $personality);
             $actions += $this->buildIgmStock($planet, $personality);
         }
 
@@ -890,14 +890,16 @@ final class UtilityBrain implements BotBrain
         }
 
         // Standing fleet: grow the military stock toward the personality's
-        // share. Each behavior profile draws from its own hull mix — the
-        // collector turtles with cruisers and battleships, the general
-        // hunts with everything that bites, the discoverer balances the
-        // lines — and locked or unaffordable hulls fall through the draw.
-        // (Combat-optimal unit planning remains phase 3; this is deliberate
-        // "a bit of everything" texture.)
+        // share, scaled by strength — the higher the bot's score, the
+        // bigger the fleet it aims for. Each behavior profile draws from its
+        // own hull mix — the collector turtles with cruisers and battleships,
+        // the general hunts with everything that bites, the discoverer
+        // balances the lines — and locked or unaffordable hulls fall through
+        // the draw. (Combat-optimal unit planning remains phase 3; this is
+        // deliberate "a bit of everything" texture.)
         $targetFleet = (int) round(
             (int) config('bots.military.unit_value_base', 200) * $personality->militaryShare * max(1, $player->planets->planetCount())
+                * $this->strengthFactor($player)
         );
 
         if (
@@ -1178,14 +1180,16 @@ final class UtilityBrain implements BotBrain
 
     /**
      * Planetary defense for bunker-leaning personalities: grow each planet's
-     * combat defense stock toward `defense_unit_base * defense_bias` units
+     * combat defense stock toward the strength-scaled bar — the flat
+     * `defense_unit_base * defense_bias` floor times the score multiplier —
      * using the strongest defense tier whose shipyard and research
-     * requirements the planet currently meets, then spend the surplus on
-     * depth (shield domes, missile silo, anti-ballistic missiles).
-     * Personalities below `defense_min_bias` never build defense at all
-     * (Generals spend everything on the fleet).
+     * requirements the planet currently meets. Depth (shield domes,
+     * anti-ballistic missiles) takes its turn once the flat floor holds, so
+     * the scaled bar never starves the one-off turtle layer. Personalities
+     * below `defense_min_bias` never build defense at all (Generals spend
+     * everything on the fleet).
      */
-    private function buildDefense(PlanetService $planet, Personality $personality): int
+    private function buildDefense(PlanetService $planet, PlayerService $player, Personality $personality): int
     {
         if ($personality->defenseBias < $this->defenseMinBias()) {
             return 0;
@@ -1195,9 +1199,26 @@ final class UtilityBrain implements BotBrain
             return 0;
         }
 
-        $target = $this->defenseTarget($personality);
+        $holdings = $this->combatDefenseAmount($planet);
+        $floor = $this->defenseTarget($personality);
 
-        if ($this->combatDefenseAmount($planet) < $target) {
+        // Depth first once the flat floor holds: domes and the ABM stock
+        // are a one-off turtle layer, and the growing bar below would
+        // otherwise claim every visit forever and starve them out.
+        // Token-defense personalities stay below the depth floor — their
+        // silo is saved for the interplanetary missile bank the war policy
+        // spends on defended loot, and domes are turtle tech.
+        if ($holdings >= $floor && $personality->defenseBias >= $this->defenseDepthMinBias()) {
+            $depth = $this->buildDefenseDepth($planet);
+
+            if ($depth > 0) {
+                return $depth;
+            }
+        }
+
+        $target = $this->defenseStrengthTarget($personality, $player);
+
+        if ($holdings < $target) {
             $batchSize = (int) config('bots.military.defense_batch_size', 10);
 
             // Strongest affordable tier wins; unmet research/shipyard gates or an
@@ -1215,16 +1236,13 @@ final class UtilityBrain implements BotBrain
             }
         }
 
-        // Defense depth is the turtle layer: strong defensive agendas spend
-        // the surplus on shield domes and missile stock. Token-defense
-        // personalities stay below the depth floor — their silo is saved
-        // for the interplanetary missile bank the war policy spends on
-        // defended loot, and domes are turtle tech.
-        if ($personality->defenseBias < $this->defenseDepthMinBias()) {
-            return 0;
+        // Below the floor, a gated turret line (unmet requirements or an
+        // empty purse) still falls through to depth, as it always did.
+        if ($holdings < $floor && $personality->defenseBias >= $this->defenseDepthMinBias()) {
+            return $this->buildDefenseDepth($planet);
         }
 
-        return $this->buildDefenseDepth($planet);
+        return 0;
     }
 
     /**
@@ -1405,12 +1423,45 @@ final class UtilityBrain implements BotBrain
     /**
      * Combat defense unit target for one personality: the counted shooting
      * tiers only, `defense_unit_base` scaled by the personality's bias.
+     * This is the flat floor — the gate the depth layer (domes, ABMs)
+     * unlocks at, and the base of the growing bar below.
      */
     private function defenseTarget(Personality $personality): int
     {
         return (int) round(
             (int) config('bots.military.defense_unit_base', 120) * $personality->defenseBias
         );
+    }
+
+    /**
+     * The strength-scaled combat defense bar for one player: the flat floor
+     * times the score multiplier. The bar climbs with the score, and the
+     * score climbs with everything the bot builds — so a developing bot's
+     * yard never truly finishes: the stronger it gets, the more defenses it
+     * aims for.
+     */
+    private function defenseStrengthTarget(Personality $personality, PlayerService $player): int
+    {
+        return (int) round($this->defenseTarget($personality) * $this->strengthFactor($player));
+    }
+
+    /**
+     * Strength multiplier from the player's general score: one extra unit of
+     * ambition per `strength_score_scale` score points. A fresh bot sits at
+     * ~1x its flat targets, a 100k-score bot fields at double, a
+     * million-score bot at eleven times — defenses and fleets alike. The
+     * multiplier applies to the targets only; the flat floor still gates
+     * the depth layer (domes, ABMs).
+     */
+    private function strengthFactor(PlayerService $player): float
+    {
+        $scale = (float) config('bots.military.strength_score_scale', 100000);
+
+        if ($scale <= 0.0) {
+            return 1.0;
+        }
+
+        return 1.0 + $player->getCachedGeneralScore() / $scale;
     }
 
     /**
@@ -1553,7 +1604,7 @@ final class UtilityBrain implements BotBrain
         // to signal demand. Whatever is already queued counts as covered.
         foreach ($snapshot->moons as $moon) {
             $moonId = $moon->getPlanetId();
-            $plan = $this->moonConstructionPlan($moon, $personality);
+            $plan = $this->moonConstructionPlan($moon, $snapshot->player, $personality);
             $backlog = $snapshot->queuedBacklog[$moonId] ?? new Resources(0, 0, 0, 0);
 
             foreach (self::RESOURCES as $resource) {
@@ -1725,7 +1776,7 @@ final class UtilityBrain implements BotBrain
         $actions = 0;
 
         foreach ($snapshot->moons as $moon) {
-            $actions += $this->developMoon($moon, $personality);
+            $actions += $this->developMoon($moon, $snapshot->player, $personality);
         }
 
         return $actions;
@@ -1733,10 +1784,10 @@ final class UtilityBrain implements BotBrain
 
     /**
      * One moon visit: lunar base line first, then the moon defense garrison
-     * at half the personality's planetary combat target. Funding arrives via
+     * at half the strength-scaled combat bar. Funding arrives via
      * transportResources() shipping `moonConstructionPlan` to the moon.
      */
-    private function developMoon(PlanetService $moon, Personality $personality): int
+    private function developMoon(PlanetService $moon, PlayerService $player, Personality $personality): int
     {
         $facilityLine = [
             'lunar_base' => (int) config('bots.moon.lunar_base_target', 3),
@@ -1755,7 +1806,7 @@ final class UtilityBrain implements BotBrain
             return 0;
         }
 
-        $garrisonTarget = intdiv($this->defenseTarget($personality), 2);
+        $garrisonTarget = intdiv($this->defenseStrengthTarget($personality, $player), 2);
 
         if ($this->combatDefenseAmount($moon) >= $garrisonTarget) {
             return 0;
@@ -1785,7 +1836,7 @@ final class UtilityBrain implements BotBrain
      * transportResources(); moons cannot signal through queue backlog alone
      * because that needs a first build they cannot afford.
      */
-    private function moonConstructionPlan(PlanetService $moon, Personality $personality): Resources
+    private function moonConstructionPlan(PlanetService $moon, PlayerService $player, Personality $personality): Resources
     {
         $plan = new Resources(0, 0, 0, 0);
 
@@ -1815,7 +1866,9 @@ final class UtilityBrain implements BotBrain
         }
 
         if ($personality->defenseBias >= $this->defenseMinBias()) {
-            $garrisonTarget = intdiv($this->defenseTarget($personality), 2);
+            // Same strength-scaled bar as the garrison pass, so the transport
+            // funding signal keeps asking for the garrison the moon is owed.
+            $garrisonTarget = intdiv($this->defenseStrengthTarget($personality, $player), 2);
             $missing = $garrisonTarget - $this->combatDefenseAmount($moon);
 
             if ($missing > 0) {

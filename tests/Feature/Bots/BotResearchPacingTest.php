@@ -32,12 +32,14 @@ class BotResearchPacingTest extends IsolatedAccountTestCase
 
         $bot = Bot::orderByDesc('id')->firstOrFail();
 
+        // Snake_case keys — Personality::fromArray reads defense_bias,
+        // military_share and research_drive, not their camelCase twins.
         $personality = $bot->personality;
         $personality['habits'] = [];
         $personality['aggression'] = 0.5;
-        $personality['defenseBias'] = 0.5;
-        $personality['militaryShare'] = 0.05;
-        $personality['researchDrive'] = 0.5;
+        $personality['defense_bias'] = 0.5;
+        $personality['military_share'] = 0.05;
+        $personality['research_drive'] = 0.5;
         $bot->personality = $personality;
         $bot->save();
 

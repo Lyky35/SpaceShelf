@@ -948,7 +948,19 @@ return [
         ],
 
         // Per-planet defense target: defense_bias * defense_unit_base units.
+        // This is the flat floor — the depth layer (domes, ABMs) unlocks at
+        // it, and the growing bar below is built on top of it.
         'defense_unit_base' => 120,
+
+        // Strength scaling: a bot's military ambition grows with its
+        // general score. The score sets a multiplier — 1 + score /
+        // strength_score_scale — applied to the combat defense bar and the
+        // standing fleet target, so the stronger and higher-scoring a bot
+        // gets, the more defenses and fleets it aims for. Every point of
+        // score pushes the ambition curve up with it, so the yard never
+        // truly finishes. Pin to 0 for the old flat behaviour (targets stay
+        // at defense_unit_base * bias and unit_value_base * share).
+        'strength_score_scale' => 100000,
 
         // Number of defense units to queue at once when below target.
         'defense_batch_size' => 10,
