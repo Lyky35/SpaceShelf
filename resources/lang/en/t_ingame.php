@@ -1813,6 +1813,7 @@ return [
         'fleet_speed_holding'  => 'Holding fleet speed:',
         'fleet_speed_peace'    => 'Peaceful fleet speed:',
         'fleet_speed_war'      => 'War fleet speed:',
+        'hours'                => 'hours',
         'ignore_empty'         => 'Empty systems are ignored',
         'ignore_inactive'      => 'Inactive systems are ignored',
         'num_galaxies'         => 'Number of galaxies:',

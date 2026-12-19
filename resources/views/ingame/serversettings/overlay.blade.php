@@ -80,6 +80,12 @@
 </div>
 <div class="technology-fullrow" style="z-index: 2 !important;">
     <server-settings-icon sq28 bordered class="darkmatter_bonus"></server-settings-icon>
-    <span>{{ __('t_ingame.serversettings_overlay.dm_regen_period') }} {{ number_format($dark_matter_regen_period / 86400) }} {{ __('t_ingame.serversettings_overlay.days') }}</span>
+    <span>{{ __('t_ingame.serversettings_overlay.dm_regen_period') }}
+        @if($dark_matter_regen_period < 86400)
+            {{ number_format($dark_matter_regen_period / 3600) }} {{ __('t_ingame.serversettings_overlay.hours') }}
+        @else
+            {{ number_format($dark_matter_regen_period / 86400) }} {{ __('t_ingame.serversettings_overlay.days') }}
+        @endif
+    </span>
 </div>
 @endif

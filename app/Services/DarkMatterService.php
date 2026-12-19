@@ -135,6 +135,12 @@ class DarkMatterService
     /**
      * Process periodic regeneration for a user.
      *
+     * Grants one regeneration amount per elapsed period. When multiple
+     * periods have passed (e.g. the scheduler missed runs), the elapsed
+     * periods are caught up in a single grant, and the last-regen
+     * timestamp is advanced by whole periods so the schedule stays aligned
+     * instead of drifting with every scheduler pass.
+     *
      * @param User $user
      * @return void
      */
@@ -146,7 +152,9 @@ class DarkMatterService
             return;
         }
 
-        $regenPeriod = (int)$this->settingsService->get('dark_matter_regen_period', 604800);
+        // Guard against a zero period in a misconfigured server: it would
+        // make the elapsed-period division below blow up.
+        $regenPeriod = max(1, (int)$this->settingsService->get('dark_matter_regen_period', 604800));
         $regenAmount = (int)$this->settingsService->get('dark_matter_regen_amount', 150000);
 
         DB::transaction(function () use ($user, $regenPeriod, $regenAmount) {
@@ -175,18 +183,27 @@ class DarkMatterService
             }
 
             $timeSinceLastRegen = $user->dark_matter_last_regen->diffInSeconds(now());
+            // diffInSeconds returns a float; whole elapsed periods are what count.
+            $periodsElapsed = intdiv((int)$timeSinceLastRegen, $regenPeriod);
 
-            if ($timeSinceLastRegen >= $regenPeriod) {
-                $user->dark_matter += $regenAmount;
-                $user->dark_matter_last_regen = now();
+            if ($periodsElapsed >= 1) {
+                $totalAmount = $regenAmount * $periodsElapsed;
+                $user->dark_matter += $totalAmount;
+                // Advance by whole periods so the schedule stays aligned; a
+                // late scheduler pass catches up instead of drifting.
+                $user->dark_matter_last_regen = $user->dark_matter_last_regen
+                    ->copy()
+                    ->addSeconds($regenPeriod * $periodsElapsed);
                 $user->save();
 
                 // Record transaction
                 $this->transactionService->recordTransaction(
                     $user,
-                    $regenAmount,
+                    $totalAmount,
                     DarkMatterTransactionType::REGENERATION->value,
-                    'Periodic Dark Matter regeneration',
+                    $periodsElapsed > 1
+                        ? "Periodic Dark Matter regeneration ({$periodsElapsed} periods)"
+                        : 'Periodic Dark Matter regeneration',
                     $user->dark_matter
                 );
             }
