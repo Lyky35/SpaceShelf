@@ -244,8 +244,12 @@ Metal: :metal Crystal: :crystal Deuterium: :deuterium',
         'from' => 'Fleet Command',
         'subject' => 'Expedition Result',
         // An expedition message can have different variations which are parsed by the ExpeditionGainItem class.
+        // Ids are append-only and pinned per grant source: 1 = peaceful find, 2 = battle trophy (gold),
+        // 3 = battle salvage (bronze).
         'body' => [
             '1' => 'A fleeing fleet left a :item behind, in order to distract us in aid of their escape.',
+            '2' => 'The enemy fleet was destroyed! As a trophy of your victory, your technicians recovered a :item from the battlefield.',
+            '3' => 'Your fleet was beaten but escaped destruction. During the retreat, your technicians salvaged a :item from the wreckage.',
         ],
     ],
 

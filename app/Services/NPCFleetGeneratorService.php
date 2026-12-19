@@ -9,10 +9,14 @@ use OGame\GameObjects\Models\Units\UnitCollection;
 /**
  * NPCFleetGeneratorService - Generates NPC fleets for expedition battles.
  *
- * This service creates balanced enemy fleets (pirates or aliens) based on:
+ * This service creates enemy fleets (pirates or aliens) based on:
  * - Player fleet composition and strength
  * - NPC type (pirates have lower tech, aliens have higher tech)
  * - Random variation to keep battles unpredictable
+ *
+ * Fleet sizing is fork-original (best-effort, NOT documented upstream):
+ * 80% of encounters generate a fleet about the same size as the one sent
+ * on the expedition, 10% generate a smaller fleet, and 10% a larger one.
  */
 class NPCFleetGeneratorService
 {
@@ -26,18 +30,10 @@ class NPCFleetGeneratorService
      */
     public function generateEnemyFleet(UnitCollection $playerFleet, PlayerService $playerService, string $npcType): array
     {
-        $objectService = app(ObjectService::class);
-
         // Calculate total fleet value (sum of ship costs)
         $playerFleetValue = $this->calculateFleetValue($playerFleet);
 
-        // Determine battle size tier:
-        // Level 1 (89%): Normal battle
-        // Level 2 (10%): Large battle
-        // Level 3 (1%): Extra-large battle
-        $battleSizeTier = $this->selectBattleSizeTier();
-
-        // Determine player's maximum ship tier (for balancing)
+        // Determine the player's maximum ship tier (for balancing)
         $playerMaxTier = $this->determinePlayerMaxShipTier($playerFleet);
 
         // Generate tech levels based on player's tech
@@ -46,8 +42,25 @@ class NPCFleetGeneratorService
         // Create NPC player service
         $npcPlayer = new NPCPlayerService($npcType, $weaponTech, $shieldTech, $armorTech);
 
-        // Generate fleet composition based on tier
-        $npcFleet = $this->generateFleetComposition($playerFleetValue, $npcType, $battleSizeTier, $playerMaxTier);
+        // Fork-original sizing: the enemy fleet is a random collection
+        // relative to the fleet sent on the expedition — 80% about the same
+        // size, 10% smaller, 10% larger (see selectSizeBand/rollFleetValue).
+        $sizeBand = $this->selectSizeBand();
+        $npcFleetValue = $this->rollFleetValue($playerFleetValue, $sizeBand, $npcType);
+
+        // Generate fleet composition from the rolled value
+        $npcFleet = $this->generateMixedFleet($npcFleetValue, $npcType, $playerMaxTier);
+
+        // Never send an empty fleet into battle: guarantee at least one
+        // cheap combat ship so the encounter is always a real fight.
+        if ($npcFleet->getAmount() === 0) {
+            $fallbackType = $npcType === 'pirate' ? 'light_fighter' : 'heavy_fighter';
+            try {
+                $npcFleet->addUnit(app(ObjectService::class)->getShipObjectByMachineName($fallbackType), 1);
+            } catch (Exception $e) {
+                // Fallback ship not found; the battle engine handles an empty NPC fleet.
+            }
+        }
 
         return [
             'fleet' => $npcFleet,
@@ -159,102 +172,70 @@ class NPCFleetGeneratorService
     }
 
     /**
-     * Select battle size tier based on OGame probabilities.
+     * Select the size band of the enemy fleet relative to the fleet sent on
+     * the expedition (fork-original, best-effort, NOT documented upstream):
      *
-     * Level 1 (89%): Normal battle
-     * Level 2 (10%): Large battle
-     * Level 3 (1%): Extra-large battle
+     * - same (80%): a fleet about the same size or strength as the sent one
+     * - smaller (10%): a clearly weaker fleet
+     * - larger (10%): a clearly stronger fleet
      *
-     * @return int Battle size tier (1, 2, or 3)
+     * @return string 'same', 'smaller' or 'larger'
      */
-    private function selectBattleSizeTier(): int
+    private function selectSizeBand(): string
     {
-        return (int)AppUtil::selectWeightedRandom([1 => 89, 2 => 10, 3 => 1]);
+        /** @var string $band */
+        $band = AppUtil::selectWeightedRandom([
+            'same' => 80,
+            'smaller' => 10,
+            'larger' => 10,
+        ]);
+
+        return $band;
     }
 
     /**
-     * Generate fleet composition based on official OGame specifications.
+     * Roll the enemy fleet value for the given size band (fork-original,
+     * best-effort, NOT documented upstream). All bands are expressed as a
+     * percentage of the sent fleet's total ship value:
      *
-     * Official OGame fleet composition with variance:
-     * Pirates (always round DOWN):
-     * - Normal: 30% ±3% + 5 Light Fighters
-     * - Large: 50% ±5% + 3 Cruisers
-     * - Very Large: 80% ±8% + 2 Battleships
+     * - same:    90-110% (about the same size or strength)
+     * - smaller: 50-80%  (a weaker encounter)
+     * - larger:  125-200% (a stronger encounter)
      *
-     * Aliens (always round UP):
-     * - Normal: 40% ±4% + 5 Heavy Fighters
-     * - Large: 60% ±6% + 3 Battlecruisers
-     * - Very Large: 90% ±9% + 2 Destroyers
+     * The vanilla flavor distinction between the enemy types is kept:
+     * pirates always round DOWN, aliens always round UP.
      *
-     * @param int $playerFleetValue Total value of player's fleet
+     * @param int $playerFleetValue Total value of the sent fleet
+     * @param string $sizeBand 'same', 'smaller' or 'larger'
      * @param string $npcType 'pirate' or 'alien'
-     * @param int $battleSizeTier Battle size (1, 2, or 3)
-     * @param int $playerMaxTier Player's maximum ship tier (1-4)
-     * @return UnitCollection
+     * @return int The rolled enemy fleet value
      */
-    private function generateFleetComposition(int $playerFleetValue, string $npcType, int $battleSizeTier, int $playerMaxTier): UnitCollection
+    private function rollFleetValue(int $playerFleetValue, string $sizeBand, string $npcType): int
     {
-        $objectService = app(ObjectService::class);
-        $npcFleet = new UnitCollection();
+        [$minPercent, $maxPercent] = match ($sizeBand) {
+            'smaller' => [50, 80],
+            'larger' => [125, 200],
+            default => [90, 110],
+        };
 
-        // Determine base percentage, variance, and bonus ships based on tier and type
-        if ($battleSizeTier === 1) {
-            // Level 1 (89%): Normal battle
-            $basePercentage = $npcType === 'pirate' ? 0.30 : 0.40;
-            $variance = $npcType === 'pirate' ? 0.03 : 0.04;
-            $bonusShipType = $npcType === 'pirate' ? 'light_fighter' : 'heavy_fighter';
-            $bonusShipCount = 5;
-        } elseif ($battleSizeTier === 2) {
-            // Level 2 (10%): Large battle
-            $basePercentage = $npcType === 'pirate' ? 0.50 : 0.60;
-            $variance = $npcType === 'pirate' ? 0.05 : 0.06;
-            $bonusShipType = $npcType === 'pirate' ? 'cruiser' : 'battlecruiser';
-            $bonusShipCount = 3;
-        } else {
-            // Level 3 (1%): Very large battle
-            $basePercentage = $npcType === 'pirate' ? 0.80 : 0.90;
-            $variance = $npcType === 'pirate' ? 0.08 : 0.09;
-            $bonusShipType = $npcType === 'pirate' ? 'battle_ship' : 'destroyer';
-            $bonusShipCount = 2;
-        }
+        $percent = random_int($minPercent, $maxPercent) / 100;
 
-        // Apply random variance within range: base ± variance
-        // Generate random value between -1.0 and 1.0
-        $randomVariance = (random_int(-100, 100) / 100) * $variance;
-        $finalPercentage = $basePercentage + $randomVariance;
-
-        // Calculate fleet value with proper rounding
         if ($npcType === 'pirate') {
             // Pirates: Always round DOWN
-            $npcFleetValue = (int)floor($playerFleetValue * $finalPercentage);
-        } else {
-            // Aliens: Always round UP
-            $npcFleetValue = (int)ceil($playerFleetValue * $finalPercentage);
+            return (int)floor($playerFleetValue * $percent);
         }
 
-        // Generate main fleet with mixed ship types
-        $npcFleet = $this->generateMixedFleet($npcFleetValue, $npcType, $playerMaxTier);
-
-        // Add bonus ships ON TOP of the base percentage
-        // Official OGame: "30% ±3% + 5 Light Fighters" means bonus ships are additional
-        try {
-            $bonusShip = $objectService->getShipObjectByMachineName($bonusShipType);
-            $npcFleet->addUnit($bonusShip, $bonusShipCount);
-        } catch (Exception $e) {
-            // Bonus ship not found, continue without it
-        }
-
-        return $npcFleet;
+        // Aliens: Always round UP
+        return (int)ceil($playerFleetValue * $percent);
     }
 
     /**
      * Generate a fleet of ships based on allocated value.
      *
-     * Official OGame pattern: NPCs have mostly Large Cargo with just a few combat ships.
-     * Typical composition:
-     * - Bonus ships (added separately - 5 Light/Heavy Fighters, 3 Cruisers/Battlecruisers, or 2 Battleships/Destroyers)
-     * - 1-2 additional random combat ships
-     * - 1 Espionage Probe (sometimes)
+     * Composition pattern: NPCs have mostly Large Cargo with just a few
+     * combat ships. Typical composition:
+     * - 1-2 random combat ships (70% chance)
+     * - 1 Espionage Probe (50% chance)
      * - Rest filled with Large Cargo
      *
      * @param int $allocatedValue Total value to spend on ships

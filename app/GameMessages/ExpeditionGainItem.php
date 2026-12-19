@@ -20,7 +20,12 @@ class ExpeditionGainItem extends ExpeditionGameMessage
      *
      * When increasing this number, make sure to add the english translations for the new message keys.
      *
+     * Variation ids are append-only and pinned per grant source:
+     * - 1: peaceful items find (the items outcome)
+     * - 2: battle trophy, granted for winning an expedition battle against aliens (gold item)
+     * - 3: battle salvage, granted for losing an expedition battle but keeping the fleet (bronze item)
+     *
      * @var int
      */
-    protected static int $numberOfVariations = 1;
+    protected static int $numberOfVariations = 3;
 }

@@ -183,6 +183,8 @@ Chance de contre-espionnage : :chance%',
         'subject' => 'Résultat de l\'expédition',
         'body' => [
             '1' => 'Une flotte en fuite a laissé un objet derrière elle, afin de nous distraire et de faciliter sa fuite.',
+            '2' => 'La flotte ennemie a été détruite ! En trophée de votre victoire, vos techniciens ont récupéré un :item sur le champ de bataille.',
+            '3' => 'Votre flotte a été battue mais a échappé à la destruction. Pendant la retraite, vos techniciens ont récupéré un :item parmi les débris.',
         ],
     ],
     'expedition_failed_and_speedup' => [

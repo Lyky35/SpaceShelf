@@ -720,6 +720,22 @@ class SettingsService
     }
 
     /**
+     * Returns the probability (in percent) that an expedition runs into a
+     * combat encounter (pirates or aliens) instead of a peaceful outcome.
+     *
+     * This is the encounter gate: when it fires, the expedition_weight_pirates
+     * and expedition_weight_aliens settings only decide WHICH enemy is met.
+     * The Discoverer class halves the chance through its enemy chance
+     * multiplier (20% -> 10%).
+     *
+     * @return float
+     */
+    public function expeditionCombatEncounterChance(): float
+    {
+        return (float)$this->get('expedition_combat_encounter_chance', '20');
+    }
+
+    /**
      * Get the Hamill Manoeuvre probability (Light Fighter destroying Deathstar).
      * This is the probability denominator (1 in X chance).
      * Default is 1000 (0.1% chance = 1 in 1000).

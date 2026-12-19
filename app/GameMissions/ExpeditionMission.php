@@ -65,6 +65,12 @@ class ExpeditionMission extends GameMission
      * Get configurable outcome weights based on community research.
      * Each outcome has a weight (representing relative probability).
      * Weights are loaded from database settings to allow dynamic event configuration.
+     *
+     * Note: the pirates/aliens weights no longer control HOW OFTEN combat
+     * happens — that is the expedition_combat_encounter_chance gate in
+     * selectRandomOutcome(). They only split an encounter between the two
+     * enemy types (e.g. 3.0 vs 1.5 = 2:1 pirates:aliens).
+     *
      * @param FleetMission $mission The fleet mission to get outcome weights for
      * @return array<string, float>
      */
@@ -85,16 +91,6 @@ class ExpeditionMission extends GameMission
             'merchant' => $settingsService->expeditionWeightMerchant(),
             'items' => $settingsService->expeditionWeightItems(),
         ];
-
-        // Apply Discoverer class bonus: 50% reduced chance of combat encounters
-        $player = $this->playerServiceFactory->make($mission->user_id, true);
-        $characterClassService = app(CharacterClassService::class);
-        $combatMultiplier = $characterClassService->getExpeditionEnemyChanceMultiplier($player->getUser());
-
-        if ($combatMultiplier < 1.0) {
-            $weights['pirates'] *= $combatMultiplier;
-            $weights['aliens'] *= $combatMultiplier;
-        }
 
         return $weights;
     }
@@ -845,11 +841,10 @@ class ExpeditionMission extends GameMission
             $debrisFieldService->save();
         }
 
-        // Process battle result
-        $survivingUnits = $battleResult->attackerUnitsResult;
-
-        // No loot from NPC battles - purely combat event
-        $loot = new Resources(0, 0, 0, 0);
+        // Process battle result: the surviving units plus the fork-original
+        // battle rewards (gold trophy vs aliens, captured pirate fleet and
+        // resource loot vs pirates, bronze salvage when beaten but surviving).
+        [$survivingUnits, $loot] = $this->applyExpeditionBattleRewards($mission, $player, $npcType, $npcFleet, $battleResult);
 
         // Send battle report message to player
         $this->messageService->sendBattleReportMessageToPlayer($player, $reportId);
@@ -865,6 +860,184 @@ class ExpeditionMission extends GameMission
 
         // CRITICAL: Return surviving units (not added to original)
         return [$survivingUnits, $loot];
+    }
+
+    /**
+     * Apply the fork-original expedition battle rewards (best-effort, NOT
+     * documented upstream) on top of the battle simulation:
+     *
+     * - Win against aliens: a random Gold-tier shop item as a war trophy.
+     * - Win against pirates: capture a random portion (10-50% per ship type)
+     *   of the pirate fleet into the returning fleet, plus a random resource
+     *   find of up to 100% of the surviving fleet's free cargo capacity.
+     * - Lose but keep ships (fleet returns): a random Bronze-tier item
+     *   salvaged during the retreat.
+     * - Lose and fleet fully destroyed: no reward.
+     *
+     * @param FleetMission $mission The expedition mission.
+     * @param PlayerService $player The mission owner.
+     * @param string $npcType 'pirate' or 'alien'.
+     * @param UnitCollection $npcFleet The generated enemy fleet (pre-battle).
+     * @param BattleResult $battleResult The simulated battle result.
+     * @return array{UnitCollection, Resources} [returning units, loot resources]
+     */
+    private function applyExpeditionBattleRewards(
+        FleetMission $mission,
+        PlayerService $player,
+        string $npcType,
+        UnitCollection $npcFleet,
+        BattleResult $battleResult,
+    ): array {
+        $survivingUnits = $battleResult->attackerUnitsResult;
+        $loot = new Resources(0, 0, 0, 0);
+
+        $npcSurvivors = $battleResult->defenderUnitsResult->getAmount();
+        $playerFleetDestroyed = $survivingUnits->getAmount() === 0;
+
+        if ($npcSurvivors === 0) {
+            // The player won the battle.
+            if ($npcType === 'alien') {
+                // Gold trophy, announced with the battle-trophy message variation.
+                $this->grantCatalogItem($player, 'gold', 2);
+            } else {
+                // Pirates: capture part of their fleet and loot resources.
+                $capturedUnits = $this->capturePirateFleet($npcFleet);
+                if ($capturedUnits->getAmount() > 0) {
+                    $survivingUnits->addCollection($capturedUnits);
+
+                    $messageParams = [];
+                    foreach ($capturedUnits->units as $unit) {
+                        $messageParams['unit_' . $unit->unitObject->id] = $unit->amount;
+                    }
+                    $this->messageService->sendSystemMessageToPlayer(
+                        $player,
+                        ExpeditionGainShips::class,
+                        ['message_variation_id' => ExpeditionGainShips::getRandomMessageVariationId()] + $messageParams,
+                    );
+                }
+
+                $loot = $this->rollPirateResourceLoot($mission, $player, $survivingUnits);
+            }
+        } elseif (!$playerFleetDestroyed) {
+            // Beaten, but the fleet made it back: salvage a Bronze item.
+            $this->grantCatalogItem($player, 'bronze', 3);
+        }
+
+        return [$survivingUnits, $loot];
+    }
+
+    /**
+     * Capture a random portion of the defeated pirate fleet: 10-50% per ship
+     * type (rounded down). If every type rounds to zero, at least one ship of
+     * the most numerous type is captured, so a pirate win always yields spoils.
+     *
+     * @param UnitCollection $npcFleet The generated pirate fleet.
+     * @return UnitCollection The captured ships added to the returning fleet.
+     */
+    private function capturePirateFleet(UnitCollection $npcFleet): UnitCollection
+    {
+        $captured = new UnitCollection();
+
+        foreach ($npcFleet->units as $unit) {
+            $amount = (int)floor($unit->amount * random_int(10, 50) / 100);
+            if ($amount > 0) {
+                $captured->addUnit($unit->unitObject, $amount);
+            }
+        }
+
+        if ($captured->getAmount() === 0 && $npcFleet->getAmount() > 0) {
+            $richest = null;
+            foreach ($npcFleet->units as $unit) {
+                if ($richest === null || $unit->amount > $richest->amount) {
+                    $richest = $unit;
+                }
+            }
+            if ($richest !== null) {
+                $captured->addUnit($richest->unitObject, 1);
+            }
+        }
+
+        return $captured;
+    }
+
+    /**
+     * Roll the pirate resource loot: a random single-resource amount between
+     * 0 and 100% of the surviving fleet's free cargo capacity (resources the
+     * expedition already carries count against the capacity). Sends the
+     * expedition resources message when the loot is above zero.
+     *
+     * @param FleetMission $mission The expedition mission.
+     * @param PlayerService $player The mission owner.
+     * @param UnitCollection $survivingUnits The player's returning fleet.
+     * @return Resources The loot resources.
+     */
+    private function rollPirateResourceLoot(FleetMission $mission, PlayerService $player, UnitCollection $survivingUnits): Resources
+    {
+        $totalCargoCapacity = $survivingUnits->getTotalCargoCapacity($player);
+
+        // Subtract resources already in cargo from the surviving fleet.
+        $resourcesInCargo = $mission->metal + $mission->crystal + $mission->deuterium;
+        $freeCargoCapacity = max(0, $totalCargoCapacity - (int)$resourcesInCargo);
+
+        // Random resource type (metal/crystal/deuterium) and a random amount
+        // up to the full free cargo capacity.
+        $resourceTypeInt = random_int(0, 2);
+        $resourceType = match ($resourceTypeInt) {
+            1 => ResourceType::Crystal,
+            2 => ResourceType::Deuterium,
+            default => ResourceType::Metal,
+        };
+        $amount = random_int(0, $freeCargoCapacity);
+
+        $loot = match ($resourceTypeInt) {
+            1 => new Resources(0, $amount, 0, 0),
+            2 => new Resources(0, 0, $amount, 0),
+            default => new Resources($amount, 0, 0, 0),
+        };
+
+        if ($loot->sum() > 0) {
+            $this->messageService->sendSystemMessageToPlayer($player, ExpeditionGainResources::class, [
+                'message_variation_id' => ExpeditionGainResources::getRandomMessageVariationIdForVariant('normal'),
+                'resource_type' => $resourceType->value,
+                'resource_amount' => $amount,
+            ]);
+        }
+
+        return $loot;
+    }
+
+    /**
+     * Grant one shop-catalog item of the given tier: log the movement, then
+     * upsert the holding. This is the same grant pattern the auction winner
+     * uses; 'loot' is the movement kind tied to free grant sources (deep
+     * space finds and expedition battle rewards).
+     *
+     * @param PlayerService $player The grant recipient.
+     * @param string $tier Shop-catalog tier (bronze/silver/gold).
+     * @param int $messageVariationId Pinned ExpeditionGainItem variation id:
+     *                                1 = peaceful find, 2 = battle trophy,
+     *                                3 = battle salvage.
+     * @return void
+     */
+    private function grantCatalogItem(PlayerService $player, string $tier, int $messageVariationId): void
+    {
+        $pool = array_keys(array_filter(
+            AuctionCatalog::items(),
+            static fn (array $item): bool => $item['tier'] === $tier,
+        ));
+        $itemKey = $pool[random_int(0, count($pool) - 1)];
+        $itemVersion = 1;
+
+        $holding = ['user_id' => $player->getId(), 'item_key' => $itemKey, 'item_version' => $itemVersion];
+        DB::table('item_movements')->insert($holding + ['kind' => 'loot', 'quantity_delta' => 1]);
+        DB::table('player_items')->insertOrIgnore($holding + ['quantity' => 0]);
+        DB::table('player_items')->where($holding)->increment('quantity');
+
+        // Send a message to the player naming the granted item.
+        $this->messageService->sendSystemMessageToPlayer($player, ExpeditionGainItem::class, [
+            'message_variation_id' => $messageVariationId,
+            'item' => AuctionCatalog::display($itemKey, $itemVersion)['name'],
+        ]);
     }
 
     /**
@@ -1010,11 +1183,54 @@ class ExpeditionMission extends GameMission
             'items' => ExpeditionOutcomeType::GainItems,
         ];
 
-        // Build weighted array of enabled outcomes
+        $weights = $this->getOutcomeWeights($mission);
+
+        // Combat encounter gate (fork-original): the configured encounter chance
+        // decides WHETHER an expedition runs into pirates or aliens; the
+        // pirates/aliens weights only split the encounter between the two.
+        // Default 20%, halved to 10% for the Discoverer class through its
+        // enemy chance multiplier.
+        $piratesWeight = (float)($weights['pirates'] ?? 0);
+        $aliensWeight = (float)($weights['aliens'] ?? 0);
+        if ($piratesWeight > 0 || $aliensWeight > 0) {
+            // Sum of the peaceful outcome weights: when no peaceful outcome
+            // is enabled, a combat encounter is guaranteed (this keeps
+            // battle-only configurations deterministic).
+            $peacefulWeight = 0.0;
+            foreach ($weights as $key => $weight) {
+                if ($key === 'pirates' || $key === 'aliens' || !isset($outcomeMapping[$key])) {
+                    continue;
+                }
+                if ($weight > 0) {
+                    $peacefulWeight += $weight;
+                }
+            }
+
+            if ($peacefulWeight <= 0) {
+                return $this->selectEnemyType($piratesWeight, $aliensWeight);
+            }
+
+            $player = $this->playerServiceFactory->make($mission->user_id, true);
+            $characterClassService = app(CharacterClassService::class);
+            $classMultiplier = $characterClassService->getExpeditionEnemyChanceMultiplier($player->getUser());
+            $encounterChance = $this->settings->expeditionCombatEncounterChance() * $classMultiplier;
+
+            // Ten-thousandths of a percent for integer rolls (20% -> 2000 of 10000).
+            $rollThreshold = (int)round($encounterChance * 100);
+            if ($rollThreshold > 0 && random_int(1, 10000) <= $rollThreshold) {
+                return $this->selectEnemyType($piratesWeight, $aliensWeight);
+            }
+        }
+
+        // Build weighted array of enabled non-combat outcomes (pirates/aliens
+        // are handled exclusively by the encounter gate above).
         $weightedOutcomes = [];
         $totalWeight = 0;
 
-        foreach ($this->getOutcomeWeights($mission) as $key => $weight) {
+        foreach ($weights as $key => $weight) {
+            if ($key === 'pirates' || $key === 'aliens') {
+                continue;
+            }
             if (!isset($outcomeMapping[$key])) {
                 continue;
             }
@@ -1056,6 +1272,34 @@ class ExpeditionMission extends GameMission
 
         // Fallback (should never reach here)
         return ExpeditionOutcomeType::Failed;
+    }
+
+    /**
+     * Split a combat encounter between pirates and aliens by their relative
+     * weights (e.g. 3.0 vs 1.5 = 2:1 pirates:aliens). Fork-original: the
+     * weights no longer control HOW OFTEN combat happens (that is the
+     * encounter gate), only WHICH enemy is met.
+     *
+     * @param float $piratesWeight Weight of the pirate encounter.
+     * @param float $aliensWeight Weight of the alien encounter.
+     * @return ExpeditionOutcomeType BattlePirates or BattleAliens.
+     */
+    private function selectEnemyType(float $piratesWeight, float $aliensWeight): ExpeditionOutcomeType
+    {
+        if ($aliensWeight <= 0) {
+            return ExpeditionOutcomeType::BattlePirates;
+        }
+        if ($piratesWeight <= 0) {
+            return ExpeditionOutcomeType::BattleAliens;
+        }
+
+        $piratesScaled = (int)round($piratesWeight * 1000);
+        $aliensScaled = (int)round($aliensWeight * 1000);
+        if (random_int(1, $piratesScaled + $aliensScaled) <= $piratesScaled) {
+            return ExpeditionOutcomeType::BattlePirates;
+        }
+
+        return ExpeditionOutcomeType::BattleAliens;
     }
 
     /**
