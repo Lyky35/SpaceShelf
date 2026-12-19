@@ -102,6 +102,7 @@ class ExpeditionDiscovererCombatReductionTest extends FleetDispatchTestCase
         $settingsService->set('expedition_weight_speedup', 5);
         $settingsService->set('expedition_weight_black_hole', 0);
         $settingsService->set('expedition_weight_merchant', 0);
+        $settingsService->set('expedition_weight_items', 0);
 
         // Create a test mission for Discoverer
         $player = $this->planetService->getPlayer();
@@ -226,6 +227,7 @@ class ExpeditionDiscovererCombatReductionTest extends FleetDispatchTestCase
         $settingsService->set('expedition_weight_speedup', 0);
         $settingsService->set('expedition_weight_black_hole', 0);
         $settingsService->set('expedition_weight_merchant', 0);
+        $settingsService->set('expedition_weight_items', 0);
 
         // Create a test mission
         $mission = new FleetMission();

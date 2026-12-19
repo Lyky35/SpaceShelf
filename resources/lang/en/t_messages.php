@@ -245,7 +245,7 @@ Metal: :metal Crystal: :crystal Deuterium: :deuterium',
         'subject' => 'Expedition Result',
         // An expedition message can have different variations which are parsed by the ExpeditionGainItem class.
         'body' => [
-            '1' => 'A fleeing fleet left an item behind, in order to distract us in aid of their escape.',
+            '1' => 'A fleeing fleet left a :item behind, in order to distract us in aid of their escape.',
         ],
     ],
 

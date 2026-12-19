@@ -708,11 +708,15 @@ class SettingsService
     /**
      * Returns the expedition outcome weight for items (0-100 scale, relative).
      *
+     * The items outcome grants one shop-catalog item per find; it was 0 from
+     * birth while the grant was a TODO, and the shop item catalog is
+     * implemented now.
+     *
      * @return float
      */
     public function expeditionWeightItems(): float
     {
-        return (float)$this->get('expedition_weight_items', '0');
+        return (float)$this->get('expedition_weight_items', '0.5');
     }
 
     /**

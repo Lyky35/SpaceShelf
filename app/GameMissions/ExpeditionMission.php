@@ -3,6 +3,7 @@
 namespace OGame\GameMissions;
 
 use Exception;
+use Illuminate\Support\Facades\DB;
 use OGame\Enums\DarkMatterTransactionType;
 use OGame\Enums\FleetMissionStatus;
 use OGame\Enums\FleetSpeedType;
@@ -36,6 +37,7 @@ use OGame\Models\Highscore;
 use OGame\Models\Planet\Coordinate;
 use OGame\Models\Resources;
 use OGame\Models\User;
+use OGame\Services\Auction\AuctionCatalog;
 use OGame\Services\CharacterClassService;
 use OGame\Services\ChatService;
 use OGame\Services\CombatStatsService;
@@ -81,6 +83,7 @@ class ExpeditionMission extends GameMission
             'pirates' => $settingsService->expeditionWeightPirates(),
             'aliens' => $settingsService->expeditionWeightAliens(),
             'merchant' => $settingsService->expeditionWeightMerchant(),
+            'items' => $settingsService->expeditionWeightItems(),
         ];
 
         // Apply Discoverer class bonus: 50% reduced chance of combat encounters
@@ -674,11 +677,32 @@ class ExpeditionMission extends GameMission
         // Load the mission owner user
         $player = $this->playerServiceFactory->make($mission->user_id, true);
 
-        // TODO: Implement actual item giving logic when items themselves are implemented.
+        // Grant one shop-catalog item, rolled with the same tier split the
+        // auction house uses for its rounds (70% bronze / 25% silver / 5% gold).
+        $roll = random_int(1, 100);
+        $tier = $roll <= 70 ? 'bronze' : ($roll <= 95 ? 'silver' : 'gold');
+        $pool = array_keys(array_filter(
+            AuctionCatalog::items(),
+            static fn (array $item): bool => $item['tier'] === $tier
+        ));
+        $itemKey = $pool[random_int(0, count($pool) - 1)];
+        $itemVersion = 1;
 
-        // Send a message to the player with the item found outcome.
+        // Same grant pattern the auction winner uses: log the movement, then
+        // upsert the holding. 'loot' is the expedition's movement kind — the
+        // CHECK constraint ties every kind to its source (auction round, use
+        // request, import offer), and deep space is this grant's source.
+        $holding = ['user_id' => $player->getId(), 'item_key' => $itemKey, 'item_version' => $itemVersion];
+        DB::table('item_movements')->insert($holding + ['kind' => 'loot', 'quantity_delta' => 1]);
+        DB::table('player_items')->insertOrIgnore($holding + ['quantity' => 0]);
+        DB::table('player_items')->where($holding)->increment('quantity');
+
+        // Send a message to the player naming the item found.
         $message_variation_id = ExpeditionGainItem::getRandomMessageVariationId();
-        $this->messageService->sendSystemMessageToPlayer($player, ExpeditionGainItem::class, ['message_variation_id' => $message_variation_id]);
+        $this->messageService->sendSystemMessageToPlayer($player, ExpeditionGainItem::class, [
+            'message_variation_id' => $message_variation_id,
+            'item' => AuctionCatalog::display($itemKey, $itemVersion)['name'],
+        ]);
     }
 
     /**
@@ -983,6 +1007,7 @@ class ExpeditionMission extends GameMission
             'pirates' => ExpeditionOutcomeType::BattlePirates,
             'aliens' => ExpeditionOutcomeType::BattleAliens,
             'merchant' => ExpeditionOutcomeType::GainMerchantTrade,
+            'items' => ExpeditionOutcomeType::GainItems,
         ];
 
         // Build weighted array of enabled outcomes
