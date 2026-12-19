@@ -4,6 +4,12 @@ namespace OGame\ViewModels\Queue;
 
 use OGame\ViewModels\Queue\Abstracts\QueueListViewModel;
 
+/**
+ * The unit queue (shipyard + defense) shares the building queue's item cap:
+ * one item building + four queued. It used to be unlimited, which let build
+ * orders stack indefinitely while the building queue sat at its cap — the
+ * cap paces production the way the original game does.
+ */
 class UnitQueueListViewModel extends QueueListViewModel
 {
     /**
@@ -12,17 +18,6 @@ class UnitQueueListViewModel extends QueueListViewModel
      * @var array<UnitQueueViewModel>
      */
     public array $queue;
-
-    /**
-     * Check if the queue is full.
-     * The unit queue (shipyard/defense) is unlimited, so it's never full.
-     *
-     * @return bool
-     */
-    public function isQueueFull(): bool
-    {
-        return false;
-    }
 
     /**
      * Returns the item in the queue that is currently building.

@@ -335,6 +335,13 @@ class BotWarAITest extends IsolatedAccountTestCase
         $this->playOnce($bot);
         $this->assertSame(0, $pendingProbes(), 'The build dice must gate probe production.');
 
+        // Clear the first visit's incidental orders (cargo bank, fleet mix,
+        // defense): the unit queue shares the building queue's five-item cap
+        // (UnitQueueTest), so those slots would compete with the probe and
+        // starve it. This test isolates the dice gate; the cap paces orders
+        // on its own.
+        UnitQueue::where('planet_id', $home->getPlanetId())->where('processed', 0)->delete();
+
         // Dice on: the same eligible visit queues the probe.
         $home->addResources(new Resources(500_000, 500_000, 200_000, 0));
         config(['bots.war.spy.probe_build_chance' => 1.0]);

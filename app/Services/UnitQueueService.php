@@ -160,6 +160,15 @@ class UnitQueueService
         // @TODO: add checks that current logged in user is owner of planet
         // and is able to add this object to the building queue.
 
+        // Max amount of units that can be in the queue in a given time, the
+        // same cap the building queue uses: one item building + four queued.
+        // Without it ship orders stacked indefinitely while the building
+        // queue sat at its cap.
+        $unit_queue = $this->retrieveQueue($planet);
+        if ($unit_queue->isQueueFull()) {
+            throw new Exception('Maximum number of items already in queue.');
+        }
+
         // Only allow positive numbers.
         if ($requested_build_amount < 1) {
             return;

@@ -590,4 +590,64 @@ class UnitQueueTest extends IsolatedAccountTestCase
             ->first();
         $this->assertNull($queueEntry, 'A unit queue entry should not have been created for a research object.');
     }
+
+    /**
+     * Verify that the unit queue shares the building queue's five-item cap:
+     * one item building + four queued. It used to be unlimited, which let
+     * ship orders stack indefinitely while the building queue sat at its cap.
+     *
+     * @throws Exception
+     */
+    public function testUnitQueueFiveItemCap(): void
+    {
+        $this->basicSetup();
+        $this->planetAddResources(new Resources(30000000, 10000000, 0, 0));
+
+        // ---
+        // Step 1: Fill the queue to the cap: five orders, one row each.
+        // ---
+        for ($i = 0; $i < 5; $i++) {
+            $this->addShipyardBuildRequest('light_fighter', 1);
+        }
+
+        // ---
+        // Step 2: The sixth order is rejected — the queue is full.
+        // ---
+        $response = $this->post('/shipyard/add-buildrequest', [
+            '_token' => csrf_token(),
+            'technologyId' => ObjectService::getObjectByMachineName('light_fighter')->id,
+            'amount' => 1,
+        ]);
+        $response->assertStatus(200);
+        $responseData = $response->json();
+        $this->assertFalse($responseData['success'] ?? true, 'A sixth unit order should be rejected at the queue cap.');
+        $this->assertSame(
+            5,
+            UnitQueue::where('planet_id', $this->planetService->getPlanetId())->where('processed', 0)->count(),
+            'The rejected order should not add a queue row.'
+        );
+
+        // ---
+        // Step 3: Once every order completed, the cap lifts and refills.
+        // ---
+        $this->travel(1)->days();
+        $this->get('/shipyard');
+
+        for ($i = 0; $i < 5; $i++) {
+            $this->addShipyardBuildRequest('light_fighter', 1);
+        }
+
+        $response = $this->post('/shipyard/add-buildrequest', [
+            '_token' => csrf_token(),
+            'technologyId' => ObjectService::getObjectByMachineName('light_fighter')->id,
+            'amount' => 1,
+        ]);
+        $responseData = $response->json();
+        $this->assertFalse($responseData['success'] ?? true, 'A sixth unit order after a refill should be rejected.');
+        $this->assertSame(
+            5,
+            UnitQueue::where('planet_id', $this->planetService->getPlanetId())->where('processed', 0)->count(),
+            'After the refill the queue should sit at the cap.'
+        );
+    }
 }
