@@ -13,6 +13,7 @@ use OGame\GameObjects\Models\Enums\GameObjectType;
 use OGame\GameObjects\Models\Units\UnitCollection;
 use OGame\Models\BattleReport;
 use OGame\Models\BuildingQueue;
+use OGame\Models\DebrisField;
 use OGame\Models\Enums\PlanetType;
 use OGame\Models\EspionageReport;
 use OGame\Models\FleetMission;
@@ -1897,10 +1898,14 @@ final class UtilityBrain implements BotBrain
                 $debris->sum() >= $minDebrisValue &&
                 $planet->getShipUnits()->getAmountByMachineName('recycler') < 1
             ) {
+                // Only as many recyclers as the field actually needs — a
+                // flat batch would idle hulls the field cannot pay for (a
+                // single 20k hold carries a 12k field whole).
+                $needed = max(1, (int) ceil($debris->sum() / $capacity));
                 $actions += $this->queueUnits(
                     $planet,
                     'recycler',
-                    (int) config('bots.recycle.recycler_batch_size', 3),
+                    min((int) config('bots.recycle.recycler_batch_size', 3), $needed),
                     withReserve: true,
                 );
             }
@@ -1957,6 +1962,25 @@ final class UtilityBrain implements BotBrain
             $jobs[] = $salvage + ['from' => null, 'own' => false];
         }
 
+        // The rumor mill (fork-original, best-effort, NOT documented
+        // upstream): on a low-chance roll the bot "hears" where the
+        // galaxy's wreckage is richest and adds the biggest live debris
+        // field in range as a job — the one gated exception to the
+        // reports-only rule above. Fields a report already vouches for,
+        // own coordinates, and fields below the value floor are neither
+        // duplicated nor considered.
+        if (random_int(1, 100) <= (int) round((float) config('bots.recycle.peek_chance', 0.2) * 100)) {
+            $knownKeys = $ownKeys;
+            foreach ($jobs as $job) {
+                $knownKeys[$job['key']] = true;
+            }
+
+            $rumor = $this->richestLiveDebrisField($snapshot, $knownKeys);
+            if ($rumor !== null) {
+                $jobs[] = $rumor + ['from' => null, 'own' => false];
+            }
+        }
+
         // Own yard before the road: debris on the bot's own planets and moons
         // is free money it already stands on, so it is cleared before any
         // travel run. Then rich fields before crumbs — humans hoover the big
@@ -1980,6 +2004,15 @@ final class UtilityBrain implements BotBrain
                 break;
             }
 
+            // Fleet slots: the engine refuses a mission at the ceiling
+            // (GameMission::start throws), so check the same budget up
+            // front — a full sky never wastes a dispatch attempt, and a
+            // bot with computer-tech headroom flies several fields in one
+            // visit as long as recyclers rest for every wave.
+            if ($snapshot->player->getFleetSlotsInUse() >= $snapshot->player->getFleetSlotsMax()) {
+                break;
+            }
+
             // The human eyeball on the numbers: the compared value is
             // misread by up to +/- fuzz, so fat fields occasionally get
             // ignored and crumb fields occasionally get a "what the heck".
@@ -1997,15 +2030,18 @@ final class UtilityBrain implements BotBrain
                 continue;
             }
 
-            if ($job['own']) {
+            // No duplicate salvage runs: a field with one of our recyclers
+            // still flying to it is skipped entirely — own coordinates
+            // included, because the debris sits uncollected until the
+            // mission lands and a second visit would ship a redundant wave
+            // at the same wreck.
+            if ($this->hasRecycleInFlight($snapshot, $job['coordinate'])) {
+                continue;
+            }
+
+            if ($job['own'] && $this->hasIncomingHostiles($snapshot, $job['coordinate'])) {
                 // Recyclers loitering at a field are easy prey while an
                 // attack fleet is inbound there — park them until it passes.
-                if ($this->hasIncomingHostiles($snapshot, $job['coordinate'])) {
-                    continue;
-                }
-            } elseif ($this->hasRecycleInFlight($snapshot, $job['coordinate'])) {
-                // Already flying there; the salvage report is no fresher
-                // than the fleet we sent on it.
                 continue;
             }
 
@@ -2145,6 +2181,81 @@ final class UtilityBrain implements BotBrain
         }
 
         return array_values($fields);
+    }
+
+    /**
+     * The richest live debris field within the salvage range — the rumor
+     * mill's target (fork-original, best-effort). This is the one gated
+     * exception to the reports-only rule: a low per-visit chance roll lets
+     * the bot "hear" where the galaxy's wreckage is biggest and fly to it.
+     * The range matches salvageFields (same galaxy, within
+     * max_system_distance systems of any owned planet); position 16 is
+     * excluded (regular recyclers cannot reach it); fields below the value
+     * floor or already known to the bot (own coordinates, fields a report
+     * vouches for) are skipped, so a rumor never doubles a known job.
+     *
+     * @param array<string, bool> $knownKeys Coordinates already jobbed this visit.
+     * @return array{key: string, coordinate: Coordinate, value: float}|null
+     */
+    private function richestLiveDebrisField(BrainSnapshot $snapshot, array $knownKeys): array|null
+    {
+        $maxSystems = (int) config('bots.recycle.max_system_distance', 5);
+        $minValue = (float) config('bots.recycle.min_debris_value', 10000);
+
+        /** @var array<int, array{int, int}> $anchors */
+        $anchors = [];
+        foreach ($snapshot->planets as $planet) {
+            $coords = $planet->getPlanetCoordinates();
+            $anchors[] = [(int) $coords->galaxy, (int) $coords->system];
+        }
+        if ($anchors === []) {
+            return null;
+        }
+
+        $galaxies = array_unique(array_map(static fn (array $anchor): int => $anchor[0], $anchors));
+
+        $fields = DebrisField::query()
+            ->whereIn('galaxy', $galaxies)
+            ->whereRaw('(metal + crystal + deuterium) >= ?', [$minValue])
+            ->where('planet', '!=', 16)
+            ->get();
+
+        $best = null;
+        $bestValue = 0.0;
+
+        foreach ($fields as $field) {
+            $galaxy = (int) $field->galaxy;
+            $system = (int) $field->system;
+            $position = (int) $field->planet;
+
+            $key = $galaxy . ':' . $system . ':' . $position;
+            if (isset($knownKeys[$key])) {
+                continue;
+            }
+
+            $inRange = false;
+            foreach ($anchors as [$anchorGalaxy, $anchorSystem]) {
+                if ($anchorGalaxy === $galaxy && abs($anchorSystem - $system) <= $maxSystems) {
+                    $inRange = true;
+                    break;
+                }
+            }
+            if (!$inRange) {
+                continue;
+            }
+
+            $value = (float) $field->metal + (float) $field->crystal + (float) $field->deuterium;
+            if ($value > $bestValue) {
+                $bestValue = $value;
+                $best = [
+                    'key' => $key,
+                    'coordinate' => new Coordinate($galaxy, $system, $position),
+                    'value' => $value,
+                ];
+            }
+        }
+
+        return $best;
     }
 
     /**

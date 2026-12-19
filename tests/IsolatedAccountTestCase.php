@@ -90,6 +90,11 @@ abstract class IsolatedAccountTestCase extends TestCase
         config(['bots.war.diplomacy.declare_chance_win' => 0.0]);
         config(['bots.war.diplomacy.declare_chance_loss' => 0.0]);
 
+        // Fork-original rumor mill: the salvage policy's gated peek at the
+        // live debris table stays silent by default so bot policy tests see
+        // only report-bound salvage runs. Recycler policy tests opt in.
+        config(['bots.recycle.peek_chance' => 0.0]);
+
         // Set amount of planets to be created for the user because planet switching
         // is a part of the test suite.
         $settingsService->set('registration_planet_amount', $this->userPlanetAmount);

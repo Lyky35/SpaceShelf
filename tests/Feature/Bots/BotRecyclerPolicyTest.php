@@ -11,6 +11,7 @@ use OGame\Factories\PlanetServiceFactory;
 use OGame\Factories\PlayerServiceFactory;
 use OGame\Models\BattleReport;
 use OGame\Models\Bot;
+use OGame\Models\DebrisField;
 use OGame\Models\Enums\PlanetType;
 use OGame\Models\EspionageReport;
 use OGame\Models\FleetMission;
@@ -44,6 +45,7 @@ class BotRecyclerPolicyTest extends IsolatedAccountTestCase
             'bots.recycle.forget_chance' => 0.0,
             'bots.recycle.value_fuzz' => 0.0,
             'bots.recycle.corps_target' => 0,
+            'bots.recycle.peek_chance' => 0.0,
             'bots.war.raid_probability_scale' => 0.0,
         ]);
     }
@@ -91,6 +93,15 @@ class BotRecyclerPolicyTest extends IsolatedAccountTestCase
     }
 
     /**
+     * Positions this test already handed out. Debris does not occupy a
+     * planet row, so the planet check alone would hand the same spot to
+     * consecutive callers.
+     *
+     * @var array<int, bool>
+     */
+    private array $handedOutPositions = [];
+
+    /**
      * A free planet position in the bot's home system.
      */
     private function freeCoordinate(PlayerService $player): Coordinate
@@ -98,7 +109,7 @@ class BotRecyclerPolicyTest extends IsolatedAccountTestCase
         $home = $this->homePlanet($player)->getPlanetCoordinates();
 
         for ($position = 1; $position <= 15; $position++) {
-            if ($position === $home->position) {
+            if ($position === $home->position || ($this->handedOutPositions[$position] ?? false)) {
                 continue;
             }
 
@@ -110,6 +121,8 @@ class BotRecyclerPolicyTest extends IsolatedAccountTestCase
             ) {
                 continue;
             }
+
+            $this->handedOutPositions[$position] = true;
 
             return new Coordinate($home->galaxy, $home->system, $position);
         }
@@ -544,6 +557,205 @@ class BotRecyclerPolicyTest extends IsolatedAccountTestCase
                 ->where('position_to', $coords->position)
                 ->count(),
             'A wave is already in the air; the moon does not ship a redundant second one.',
+        );
+    }
+
+    /**
+     * The emergency replacement batch is sized to the field, not a flat
+     * three: a 12.6k field rides whole in one 20k-hold recycler, so the
+     * yard orders exactly one hull.
+     */
+    public function testEmergencyBatchIsSizedToTheField(): void
+    {
+        $bot = $this->createBot('collector');
+        $player = $this->reloadPlayer($bot);
+        $home = $this->homePlanet($player);
+
+        // Meet the recycler build requirements; no recyclers in stock and
+        // a field worth a single hold.
+        $home->setObjectLevel(ObjectService::getObjectByMachineName('shipyard')->id, 4);
+        $player->setResearchLevel('combustion_drive', 6);
+        $player->setResearchLevel('shielding_technology', 2);
+        $home->addResources(new Resources(200000, 200000, 200000, 0));
+        $this->createDebrisField($player, $home->getPlanetCoordinates(), new Resources(12000, 600, 0, 0));
+
+        $this->playOnce($bot);
+
+        $this->assertSame(
+            1,
+            (int) UnitQueue::where('planet_id', $home->getPlanetId())
+                ->where('object_id', ObjectService::getObjectByMachineName('recycler')->id)
+                ->where('processed', 0)
+                ->sum('object_amount'),
+            'A one-hold field must not buy a three-hull batch.',
+        );
+    }
+
+    /**
+     * The rumor mill (fork-original): with the roll pinned on, the bot
+     * flies to the richest UNREPORTED live debris field in range — no
+     * battle or spy report vouches for it. The poorer field waits.
+     */
+    public function testPeekRollFliesToTheRichestUnreportedField(): void
+    {
+        config([
+            'bots.recycle.peek_chance' => 1.0,
+            'bots.recycle.actions_per_visit' => 1,
+        ]);
+
+        $bot = $this->createBot('collector');
+        $player = $this->reloadPlayer($bot);
+        $home = $this->homePlanet($player);
+        $home->addUnit('recycler', 2);
+        $home->addResources(new Resources(0, 0, 60000, 0));
+
+        // The rumor mill reads the live debris table by design, so the
+        // test field has to outbid whatever wreckage the live galaxy
+        // already holds for the pick to stay deterministic.
+        $richestLive = (float) DebrisField::query()
+            ->selectRaw('COALESCE(MAX(metal + crystal + deuterium), 0) AS richest')
+            ->value('richest');
+
+        $poor = $this->freeCoordinate($player);
+        $this->createDebrisField($player, $poor, new Resources(12000, 3000, 0, 0));
+
+        $rich = $this->freeCoordinate($player);
+        $this->createDebrisField($player, $rich, new Resources((int) ceil($richestLive) + 50000, 20000, 0, 0));
+
+        $this->playOnce($bot);
+
+        $this->assertNotNull(
+            FleetMission::where('user_id', $bot->user_id)
+                ->where('mission_type', 8)
+                ->where('position_to', $rich->position)
+                ->first(),
+            'The rumor mill must fly to the biggest unreported wreck.',
+        );
+
+        $this->assertSame(
+            0,
+            FleetMission::where('user_id', $bot->user_id)
+                ->where('mission_type', 8)
+                ->where('position_to', $poor->position)
+                ->count(),
+            'One mission per visit: the poorer field waits for the next rumor.',
+        );
+    }
+
+    /**
+     * The rumor mill respects the salvage range: a field beyond
+     * max_system_distance systems is not "heard" of, however rich.
+     */
+    public function testPeekRollRespectsTheSystemRange(): void
+    {
+        config([
+            'bots.recycle.peek_chance' => 1.0,
+            'bots.recycle.max_system_distance' => 0,
+        ]);
+
+        $bot = $this->createBot('collector');
+        $player = $this->reloadPlayer($bot);
+        $home = $this->homePlanet($player);
+        $home->addUnit('recycler', 2);
+        $home->addResources(new Resources(0, 0, 60000, 0));
+
+        // One system over, range pinned to zero: out of bounds.
+        $coords = $home->getPlanetCoordinates();
+        $far = new Coordinate($coords->galaxy, $coords->system + 1, 5);
+        $this->createDebrisField($player, $far, new Resources(80000, 30000, 0, 0));
+
+        $this->playOnce($bot);
+
+        // Position-specific, not "no missions at all": a live field sitting
+        // in the bot's own home system is legitimately rumored, but the
+        // out-of-range field never is, however rich.
+        $this->assertSame(
+            0,
+            FleetMission::where('user_id', $bot->user_id)
+                ->where('mission_type', 8)
+                ->where('system_to', $far->system)
+                ->where('position_to', $far->position)
+                ->count(),
+            'A field beyond the range is not the bot\'s business, reported or rumored.',
+        );
+    }
+
+    /**
+     * With computer-tech headroom (fleet slots) and recyclers to spare,
+     * one visit mows several fields — richest first, each wave exactly as
+     * large as its field needs.
+     */
+    public function testMultipleSalvageMissionsShareTheVisit(): void
+    {
+        config([
+            'bots.recycle.actions_per_visit' => 5,
+        ]);
+
+        $bot = $this->createBot('collector');
+        $player = $this->reloadPlayer($bot);
+        $home = $this->homePlanet($player);
+
+        // Computer tech 1 → two fleet slots; four recyclers, two fields
+        // that each ride in a single hold.
+        $player->setResearchLevel('computer_technology', 1);
+        $home->addUnit('recycler', 4);
+        $home->addResources(new Resources(0, 0, 60000, 0));
+
+        $first = $this->freeCoordinate($player);
+        $this->createDebrisField($player, $first, new Resources(15000, 5000, 0, 0));
+        $this->createBattleReport($bot, $first, ['metal' => 15000, 'crystal' => 5000, 'deuterium' => 0]);
+
+        $second = $this->freeCoordinate($player);
+        $this->createDebrisField($player, $second, new Resources(12000, 6000, 0, 0));
+        $this->createBattleReport($bot, $second, ['metal' => 12000, 'crystal' => 6000, 'deuterium' => 0]);
+
+        $this->playOnce($bot);
+
+        $missions = FleetMission::where('user_id', $bot->user_id)
+            ->where('mission_type', 8)
+            ->get();
+
+        $this->assertCount(2, $missions, 'Two wrecks, two slots, four recyclers: both runs fly.');
+
+        foreach ($missions as $mission) {
+            $this->assertSame(1, (int) $mission->recycler, 'Each field needs exactly one hold.');
+        }
+    }
+
+    /**
+     * No duplicate salvage runs on own coordinates: while a recycle wave
+     * is still in the air over the bot's own planet, the next visit does
+     * not ship a second one — the debris sits uncollected until the first
+     * wave lands, and the yard must not double-book the same field.
+     */
+    public function testOwnFieldSalvageIsNotDuplicatedWhileInFlight(): void
+    {
+        $bot = $this->createBot('collector');
+        $player = $this->reloadPlayer($bot);
+        $home = $this->homePlanet($player);
+
+        // Two slots so the second visit is not stopped by the fleet-slot
+        // rail alone; five recyclers so stock does not mask the gap.
+        $player->setResearchLevel('computer_technology', 1);
+        $home->addUnit('recycler', 5);
+        $home->addResources(new Resources(0, 0, 60000, 0));
+
+        // 40k field: the first visit sends two holds; three recyclers rest.
+        $this->createDebrisField($player, $home->getPlanetCoordinates(), new Resources(30000, 10000, 0, 0));
+
+        $this->playOnce($bot);
+        $this->playOnce($bot);
+
+        $coords = $home->getPlanetCoordinates();
+        $this->assertSame(
+            1,
+            FleetMission::where('user_id', $bot->user_id)
+                ->where('mission_type', 8)
+                ->where('galaxy_to', $coords->galaxy)
+                ->where('system_to', $coords->system)
+                ->where('position_to', $coords->position)
+                ->count(),
+            'A wave already in the air over the own yard must not be duplicated.',
         );
     }
 

@@ -153,8 +153,11 @@ return [
         // many recyclers for the next visit.
         'recycler_batch_size' => 3,
 
-        // Maximum recycle missions dispatched per heartbeat.
-        'actions_per_visit' => 1,
+        // Maximum recycle missions dispatched per heartbeat. Fleet slots
+        // and resting recyclers bound this naturally — the engine refuses
+        // a mission at the slot ceiling and every wave needs at least one
+        // recycler — so the cap is a sanity rail, not the real limit.
+        'actions_per_visit' => 5,
 
         // Standing salvage corps: keep up to this many recyclers resting in
         // the harbors (planets and moons) so the next battle is harvested
@@ -184,6 +187,15 @@ return [
         // wreck by then; position 16 is Pathfinders' business).
         'max_system_distance' => 170,
         'salvage_ttl_hours' => 6,
+
+        // The rumor mill (fork-original, best-effort): on this chance a
+        // visit "hears" where the galaxy's wreckage is richest and flies
+        // recyclers to the biggest live debris field in range — the one
+        // gated exception to the reports-only salvage rule above. Most
+        // visits still go only where their own reports vouch for a field;
+        // own coordinates and already-reported fields are never doubled
+        // up. 0 disables the rumor mill entirely.
+        'peek_chance' => 0.2,
     ],
 
     // Crawlers boost mine production (each crawler adds 0.02%, effective only
