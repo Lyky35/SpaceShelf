@@ -469,9 +469,18 @@ class ObjectService
             return 0;
         }
 
-        // Objects only be able to be built once
+        // Objects only be able to be built once — and that holds while the
+        // first is still in the shipyard queue too, or two domes of one type
+        // could be ordered back-to-back and both delivered (the delivered-
+        // only check let live bots end up with two small domes each). The
+        // missile branch below counts its queue the same way.
         if ($machine_name === 'small_shield_dome' || $machine_name === 'large_shield_dome') {
-            return $planet->getObjectAmount($machine_name) ? 0 : 1;
+            $queuedDomes = UnitQueue::where('planet_id', $planet->getPlanetId())
+                ->where('object_id', self::getObjectByMachineName($machine_name)->id)
+                ->where('processed', 0)
+                ->sum('object_amount');
+
+            return ($planet->getObjectAmount($machine_name) > 0 || $queuedDomes > 0) ? 0 : 1;
         }
 
         // Check missile silo capacity for IPM and ABM

@@ -13,6 +13,7 @@ use OGame\Models\UnitQueue;
 use OGame\Services\ObjectService;
 use OGame\Services\PlanetService;
 use OGame\Services\PlayerService;
+use OGame\Services\UnitQueueService;
 use Tests\IsolatedAccountTestCase;
 
 /**
@@ -161,6 +162,37 @@ class BotDefenseDepthTest extends IsolatedAccountTestCase
 
         $this->assertFalse($this->unitQueuedOn($home, 'small_shield_dome'));
         $this->assertFalse($this->unitQueuedOn($home, 'large_shield_dome'));
+    }
+
+    public function testPendingDomeBlocksASecondOfTheSameType(): void
+    {
+        $bot = $this->createBot('collector');
+        $home = $this->prepareDefensiveHome($bot);
+
+        // The first dome is still in the shipyard, not delivered yet. The
+        // engine allows one dome of each kind per planet — queue included —
+        // so the depth policy must not order a second small dome alongside.
+        resolve(UnitQueueService::class)->add(
+            $home,
+            ObjectService::getObjectByMachineName('small_shield_dome')->id,
+            1,
+        );
+
+        $this->playOnce($bot);
+
+        $this->assertSame(
+            1,
+            (int) UnitQueue::where('planet_id', $home->getPlanetId())
+                ->where('object_id', ObjectService::getObjectByMachineName('small_shield_dome')->id)
+                ->where('processed', 0)
+                ->sum('object_amount'),
+            'A dome still in the shipyard is the planet\'s dome — no second small dome rides alongside it.',
+        );
+
+        $this->assertFalse(
+            $this->unitQueuedOn($home, 'large_shield_dome'),
+            'The large dome stays gated behind its own research, small or not.',
+        );
     }
 
     public function testRaisesSiloThenBuildsAbms(): void

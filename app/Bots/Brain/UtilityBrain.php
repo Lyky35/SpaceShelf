@@ -1243,18 +1243,25 @@ final class UtilityBrain implements BotBrain
     {
         $domeTarget = (int) config('bots.military.shield_dome_target', 2);
         $defense = $planet->getDefenseUnits();
-        $domeCount = $defense->getAmountByMachineName('small_shield_dome')
-            + $defense->getAmountByMachineName('large_shield_dome');
 
-        if (
-            $domeCount
-                + $this->queuedUnitAmount($planet, ['small_shield_dome', 'large_shield_dome'])
-                < $domeTarget
-        ) {
+        // Each dome type is a once-per-planet build — the engine caps it,
+        // the shipyard queue included — so the depth pair can only ever be
+        // one small plus one large, never two of a kind. Counting delivered
+        // and queued per type keeps the bot out of the queue race that once
+        // delivered two small domes to one world.
+        /** @var array<string, int> $domeHeld */
+        $domeHeld = [
+            'small_shield_dome' => $defense->getAmountByMachineName('small_shield_dome')
+                + $this->queuedUnitAmount($planet, ['small_shield_dome']),
+            'large_shield_dome' => $defense->getAmountByMachineName('large_shield_dome')
+                + $this->queuedUnitAmount($planet, ['large_shield_dome']),
+        ];
+
+        if ($domeHeld['small_shield_dome'] + $domeHeld['large_shield_dome'] < $domeTarget) {
             // Prefer the strongest dome the planet has researched; small
             // domes are the early layer, large ones the late upgrade.
             foreach (['large_shield_dome', 'small_shield_dome'] as $machineName) {
-                if (!ObjectService::objectRequirementsMet($machineName, $planet)) {
+                if ($domeHeld[$machineName] > 0 || !ObjectService::objectRequirementsMet($machineName, $planet)) {
                     continue;
                 }
 
