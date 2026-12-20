@@ -39,6 +39,12 @@ class BotDefenseDepthTest extends IsolatedAccountTestCase
         // Habit-specific tests live in BotHumanizationTest.
         $personality = $bot->personality;
         $personality['habits'] = [];
+        if ($profile === 'collector') {
+            // Pin the collector's defense bias to the profile base so the
+            // defense floor and the moon half-garrison are deterministic
+            // (the creation jitter would move both by ±15%).
+            $personality['defense_bias'] = (float) config('bots.personalities.collector.defense_bias');
+        }
         $bot->personality = $personality;
         $bot->save();
 
@@ -102,8 +108,8 @@ class BotDefenseDepthTest extends IsolatedAccountTestCase
 
     /**
      * Put the home planet behind every defense-depth gate except the depth
-     * builds themselves: combat defense at (and above) the collector target
-     * even with personality jitter, shield-dome research met, shipyard up,
+     * builds themselves: combat defense above the pinned collector floor
+     * (base bias 1.8 → floor 216), shield-dome research met, shipyard up,
      * and deep pockets so affordability never explains a missing build.
      */
     private function prepareDefensiveHome(Bot $bot): PlanetService
@@ -113,7 +119,7 @@ class BotDefenseDepthTest extends IsolatedAccountTestCase
 
         $this->setPlanetLevel($home, 'shipyard', 1);
         $player->setResearchLevel('shielding_technology', 2);
-        $home->addUnit('light_laser', 150);
+        $home->addUnit('light_laser', 250);
         $home->addResources(new Resources(1000000, 1000000, 1000000, 0));
 
         return $home;

@@ -41,6 +41,12 @@ class BotMoonPlayTest extends IsolatedAccountTestCase
         // Habit-specific tests live in BotHumanizationTest.
         $personality = $bot->personality;
         $personality['habits'] = [];
+        if ($profile === 'collector') {
+            // Pin the collector's defense bias to the profile base so the
+            // moon half-garrison target is deterministic (the creation
+            // jitter would move it by ±15%).
+            $personality['defense_bias'] = (float) config('bots.personalities.collector.defense_bias');
+        }
         $bot->personality = $personality;
         $bot->save();
 
@@ -180,13 +186,13 @@ class BotMoonPlayTest extends IsolatedAccountTestCase
         $player = $this->reloadPlayer($bot);
         $moon = $this->createMoon($player);
 
-        // Facility line complete; garrison above any jittered half-target a
-        // collector could ask for (bias 0.9 +15% jitter → target 124 → 62).
+        // Facility line complete; garrison above the pinned collector
+        // half-target (base bias 1.8 → floor 216 → half 108).
         $this->setPlanetLevel($moon, 'lunar_base', 3);
         $this->setPlanetLevel($moon, 'sensor_phalanx', 1);
         $this->setPlanetLevel($moon, 'robot_factory', 2);
         $this->setPlanetLevel($moon, 'shipyard', 2);
-        $moon->addUnit('rocket_launcher', 80);
+        $moon->addUnit('rocket_launcher', 130);
         $moon->addResources(new Resources(2000000, 2000000, 1000000, 0));
 
         $this->playOnce($bot);

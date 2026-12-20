@@ -88,6 +88,25 @@ class BotCreationTest extends IsolatedAccountTestCase
     }
 
     /**
+     * The collector profile is the bunker identity: its defense bias base
+     * doubled from 0.9 to 1.8, so a freshly created collector lands within
+     * the ±15% creation jitter of that base. The dynamic strength factor
+     * (1 + score / strength_score_scale) keeps scaling the bar on top.
+     */
+    public function testCollectorDefenseBiasUsesDoubledBase(): void
+    {
+        $this->assertSame(0, Artisan::call('spaceshelf:bot:create', ['--count' => 1, '--profile' => 'collector']));
+
+        $bot = Bot::orderByDesc('id')->firstOrFail();
+        $bias = (float) $bot->personality['defense_bias'];
+
+        $base = (float) config('bots.personalities.collector.defense_bias');
+        $this->assertSame(1.8, $base);
+        $this->assertGreaterThanOrEqual($base * 0.85, $bias);
+        $this->assertLessThanOrEqual($base * 1.15, $bias);
+    }
+
+    /**
      * Assert that the planet name generator only ever produces names that pass
      * the engine's planet name validation and are never an engine default.
      */

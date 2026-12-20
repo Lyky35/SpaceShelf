@@ -1031,7 +1031,11 @@ return [
             'aggression' => 0.3,
             'colonisation_bias' => 0.4,
             'military_share' => 0.04,
-            'defense_bias' => 0.9,
+            // Bunker identity: the flat defense floor and the score-scaled
+            // bar ride this bias, doubled from the old 0.9 so collectors
+            // fortify twice as hard. The dynamic strength factor keeps
+            // scaling on top (1 + score / strength_score_scale).
+            'defense_bias' => 1.8,
             'research_drive' => 1.0,
         ],
         'general' => [
