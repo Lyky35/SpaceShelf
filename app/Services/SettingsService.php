@@ -612,7 +612,7 @@ class SettingsService
      */
     public function expeditionWeightShips(): float
     {
-        return (float)$this->get('expedition_weight_ships', '17');
+        return (float)$this->get('expedition_weight_ships', '10');
     }
 
     /**
@@ -622,7 +622,7 @@ class SettingsService
      */
     public function expeditionWeightResources(): float
     {
-        return (float)$this->get('expedition_weight_resources', '35');
+        return (float)$this->get('expedition_weight_resources', '15');
     }
 
     /**
@@ -632,7 +632,7 @@ class SettingsService
      */
     public function expeditionWeightDelay(): float
     {
-        return (float)$this->get('expedition_weight_delay', '7.5');
+        return (float)$this->get('expedition_weight_delay', '6.26');
     }
 
     /**
@@ -642,7 +642,7 @@ class SettingsService
      */
     public function expeditionWeightSpeedup(): float
     {
-        return (float)$this->get('expedition_weight_speedup', '2.75');
+        return (float)$this->get('expedition_weight_speedup', '2.295');
     }
 
     /**
@@ -652,7 +652,7 @@ class SettingsService
      */
     public function expeditionWeightNothing(): float
     {
-        return (float)$this->get('expedition_weight_nothing', '25');
+        return (float)$this->get('expedition_weight_nothing', '20.866');
     }
 
     /**
@@ -662,7 +662,7 @@ class SettingsService
      */
     public function expeditionWeightBlackHole(): float
     {
-        return (float)$this->get('expedition_weight_black_hole', '0.2');
+        return (float)$this->get('expedition_weight_black_hole', '0.167');
     }
 
     /**
@@ -692,7 +692,7 @@ class SettingsService
      */
     public function expeditionWeightDarkMatter(): float
     {
-        return (float)$this->get('expedition_weight_dark_matter', '7.5');
+        return (float)$this->get('expedition_weight_dark_matter', '20.472');
     }
 
     /**
@@ -702,7 +702,7 @@ class SettingsService
      */
     public function expeditionWeightMerchant(): float
     {
-        return (float)$this->get('expedition_weight_merchant', '0.4');
+        return (float)$this->get('expedition_weight_merchant', '0.334');
     }
 
     /**
@@ -710,13 +710,14 @@ class SettingsService
      *
      * The items outcome grants one shop-catalog item per find; it was 0 from
      * birth while the grant was a TODO, and the shop item catalog is
-     * implemented now.
+     * implemented now. It absorbed the mass ships gave up in the 2026-12-20
+     * rebalance (see the expedition weight migration).
      *
      * @return float
      */
     public function expeditionWeightItems(): float
     {
-        return (float)$this->get('expedition_weight_items', '0.5');
+        return (float)$this->get('expedition_weight_items', '4.606');
     }
 
     /**
