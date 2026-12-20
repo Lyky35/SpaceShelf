@@ -257,9 +257,38 @@ class BotDefenseDepthTest extends IsolatedAccountTestCase
         $this->assertFalse($this->unitQueuedOn($home, 'anti_ballistic_missile'));
     }
 
-    public function testGeneralNeverBuildsDefenseDepth(): void
+    /**
+     * The raised general base (0.5) sits above the depth gate even after
+     * the creation jitter, so a general whose combat floor holds stocks the
+     * depth layer like any other defensive profile: dome pair first, then
+     * the ABM stock (capped at abm_target).
+     */
+    public function testGeneralAtBaseBuildsDefenseDepth(): void
     {
         $bot = $this->createBot('general');
+        $home = $this->prepareDefensiveHome($bot);
+
+        $this->playOnce($bot);
+
+        $this->assertTrue(
+            $this->unitQueuedOn($home, 'small_shield_dome'),
+            'A general at the raised base reaches for the depth layer once its floor holds.',
+        );
+    }
+
+    /**
+     * The depth gate still holds for a token-defense personality pinned
+     * below it: no domes, no ABM stock, no silo raise — the fleet stays
+     * the only shield.
+     */
+    public function testGeneralBelowDepthGateSkipsDefenseDepth(): void
+    {
+        $bot = $this->createBot('general');
+        $personality = $bot->personality;
+        $personality['defense_bias'] = 0.25;
+        $bot->personality = $personality;
+        $bot->save();
+
         $home = $this->prepareDefensiveHome($bot);
 
         $this->playOnce($bot);

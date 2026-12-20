@@ -1042,17 +1042,23 @@ return [
             'aggression' => 0.9,
             'colonisation_bias' => 0.8,
             'military_share' => 0.55,
-            // Token planetary defense: enough to blunt a stray raid, never
-            // enough to matter — the fleet is the shield. Kept above the
-            // defense_min_bias floor even after the creation jitter.
-            'defense_bias' => 0.25,
+            // Modest but real planetary defense, doubled from the old token
+            // 0.25: the fleet is still the primary shield (military_share
+            // carries that), but worlds now hold a score-scaled turret floor
+            // of their own. The base sits above defense_depth_min_bias even
+            // after the creation jitter, so generals also stock the dome and
+            // ABM layer (ABMs capped at abm_target) once the floor holds.
+            'defense_bias' => 0.5,
             'research_drive' => 0.85,
         ],
         'discoverer' => [
             'aggression' => 0.35,
             'colonisation_bias' => 1.0,
             'military_share' => 0.3,
-            'defense_bias' => 0.4,
+            // Doubled with the other profiles: explorers fortify the
+            // colonies they leave behind, and the dynamic strength factor
+            // keeps scaling the bar on top (1 + score / strength_score_scale).
+            'defense_bias' => 0.8,
             'research_drive' => 1.0,
         ],
     ],

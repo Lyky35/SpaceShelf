@@ -138,7 +138,7 @@ class BotMoonPlayTest extends IsolatedAccountTestCase
 
     public function testDevelopsLunarBaseLineOnMoon(): void
     {
-        $bot = $this->createBot('general');
+        $bot = $this->createBot('collector');
         $player = $this->reloadPlayer($bot);
         $moon = $this->createMoon($player);
 
@@ -152,10 +152,13 @@ class BotMoonPlayTest extends IsolatedAccountTestCase
             'Every owned moon should get its lunar base line started.',
         );
 
-        // A General garrisons nothing on rocks, even funded ones.
+        // The garrison pass waits for the facility line: a bare moon's
+        // visit ends with the lunar base build, and the garrison only
+        // starts once the rock has the facilities to host it (the
+        // dedicated garrison test below covers a fully-equipped moon).
         $this->assertFalse(
             UnitQueue::where('planet_id', $moon->getPlanetId())->exists(),
-            'General profiles must not spend moon resources on defense.',
+            'The garrison must not jump ahead of the unfinished facility line.',
         );
     }
 

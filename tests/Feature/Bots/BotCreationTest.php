@@ -107,6 +107,28 @@ class BotCreationTest extends IsolatedAccountTestCase
     }
 
     /**
+     * The other two profiles carry the same raised, score-scaled ambition:
+     * general 0.5 (modest planetary defense on top of the fleet-first
+     * identity) and discoverer 0.8 (fortified colonies). Fresh bots land
+     * within the ±15% creation jitter of those bases.
+     */
+    public function testGeneralAndDiscovererDefenseBiasUsesRaisedBases(): void
+    {
+        $this->assertSame(0, Artisan::call('spaceshelf:bot:create', ['--count' => 1, '--profile' => 'general']));
+        $this->assertSame(0, Artisan::call('spaceshelf:bot:create', ['--count' => 1, '--profile' => 'discoverer']));
+
+        foreach (['general' => 0.5, 'discoverer' => 0.8] as $profile => $expected) {
+            $bot = Bot::where('profile', $profile)->orderByDesc('id')->firstOrFail();
+            $bias = (float) $bot->personality['defense_bias'];
+
+            $base = (float) config("bots.personalities.$profile.defense_bias");
+            $this->assertSame($expected, $base);
+            $this->assertGreaterThanOrEqual($base * 0.85, $bias);
+            $this->assertLessThanOrEqual($base * 1.15, $bias);
+        }
+    }
+
+    /**
      * Assert that the planet name generator only ever produces names that pass
      * the engine's planet name validation and are never an engine default.
      */
