@@ -650,6 +650,10 @@ final class WarPolicy
      */
     private function raid(BrainSnapshot $snapshot, Personality $personality): int
     {
+        if ($this->holdsRaidsForSalvage($snapshot, $personality)) {
+            return 0;
+        }
+
         $attackGate = (float) config('bots.war.min_aggression_attack', 0.4);
         $farming = (bool) config('bots.war.farm.enabled', true)
             && $personality->aggression >= (float) config('bots.war.farm.min_aggression', 0.2);
@@ -950,6 +954,35 @@ final class WarPolicy
         }
 
         return $missions;
+    }
+
+    /**
+     * The salvage-first gate (bots.war.salvage_first): a listed profile does
+     * not raid until it owns at least one recycler resting in its harbors.
+     * A raid without recyclers turns every kill into a debris field nobody
+     * harvests — recyclers only ride along as the escort
+     * (attack.recycler_escort_max) once they rest in a harbor, and the
+     * standing salvage corps (bots.recycle) is what builds the first one.
+     * Resting stock only: recyclers away on salvage runs do not count, which
+     * briefly pauses raiding while the harvest is in progress.
+     */
+    private function holdsRaidsForSalvage(BrainSnapshot $snapshot, Personality $personality): bool
+    {
+        if (!config('bots.war.salvage_first.enabled', true)) {
+            return false;
+        }
+
+        $profiles = (array) config('bots.war.salvage_first.profiles', []);
+        if (!in_array($personality->profile, $profiles, true)) {
+            return false;
+        }
+
+        $resting = 0;
+        foreach (array_merge($snapshot->planets, $snapshot->moons) as $body) {
+            $resting += $body->getShipUnits()->getAmountByMachineName('recycler');
+        }
+
+        return $resting < 1;
     }
 
     /**

@@ -34,6 +34,18 @@ use Tests\IsolatedAccountTestCase;
 class BotDiplomacyAITest extends IsolatedAccountTestCase
 {
     /**
+     * The salvage-first raid gate (bots.war.salvage_first) is pinned off:
+     * these war-targeting baselines assume the raid loop runs un gated.
+     * The gate is exercised in BotWarAITest.
+     */
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        config(['bots.war.salvage_first.enabled' => false]);
+    }
+
+    /**
      * Create one bot with the given profile and return it.
      */
     private function createBot(string $profile): Bot

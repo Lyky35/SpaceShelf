@@ -38,6 +38,10 @@ class BotWarAITest extends IsolatedAccountTestCase
      * raids, aged-intel misreads) must not silently perturb the textbook
      * behaviour the suite's baseline tests assert. The mistake-specific
      * tests opt their dice back in per test.
+     *
+     * The salvage-first raid gate (bots.war.salvage_first) is pinned off
+     * here too: these baseline raid tests assume the raid loop runs un
+     * gated. The gate tests opt it back in per test.
      */
     protected function setUp(): void
     {
@@ -56,6 +60,7 @@ class BotWarAITest extends IsolatedAccountTestCase
             'bots.war.spy.scan_score_bias' => false,
             'bots.war.attack.gamble_chance' => 0.0,
             'bots.war.attack.intel_drift' => 0.0,
+            'bots.war.salvage_first.enabled' => false,
         ]);
     }
 
@@ -799,6 +804,144 @@ class BotWarAITest extends IsolatedAccountTestCase
             FleetMission::where('user_id', $bot->user_id)->where('mission_type', 1)->count(),
             'Low-aggression profiles pass below the attack gate and must not raid.',
         );
+    }
+
+    /**
+     * The salvage-first gate (bots.war.salvage_first): a general without
+     * recyclers resting in its harbors scouts but does not raid — not even
+     * the missile volley that follows a raid its own sim says it cannot
+     * win. Every kill would become a debris field nobody harvests until
+     * the standing salvage corps builds the first hull.
+     */
+    public function testGeneralWithoutRecyclersHoldsRaids(): void
+    {
+        config([
+            'bots.war.salvage_first.enabled' => true,
+            'bots.war.missiles.probability' => 1.0,
+        ]);
+        $this->forceRaidRoll();
+
+        $bot = $this->createBot('general');
+        $player = $this->reloadPlayer($bot);
+
+        [$target, $targetUserId] = $this->createForeignTarget($player);
+        $target->addResources(new Resources(150000, 90000, 0, 0));
+        $target->addUnit('light_fighter', 2000);
+
+        $this->setScore((int) $bot->user_id, 50000);
+        $this->setScore($targetUserId, 50000);
+        // The 2000 fighters were revealed by the report — un gated, the sim
+        // would fold and the missile volley would fly instead.
+        $this->createSpyIntel($player, $target, [
+            'metal' => 150000,
+            'crystal' => 90000,
+            'deuterium' => 0,
+        ], ['light_fighter' => 2000]);
+
+        $home = $this->homePlanet($player);
+        $this->setPlanetLevel($home, 'missile_silo', 4);
+        $player->setResearchLevel('impulse_drive', 5);
+        $home->addUnit('light_fighter', 200);
+        $home->addUnit('interplanetary_missile', 10);
+        $home->addResources(new Resources(0, 0, 5000000, 0));
+
+        $this->playOnce($bot);
+
+        $this->assertSame(
+            0,
+            FleetMission::where('user_id', $bot->user_id)->whereIn('mission_type', [1, 10])->count(),
+            'A general without recyclers must hold raids and their missile follow-up under the salvage-first gate.',
+        );
+    }
+
+    /**
+     * The gate lifts the moment a recycler rests in the harbor: the raid
+     * launches and the recycler rides along as the debris escort, so the
+     * battlefield the fight makes is looted the hour it ends.
+     */
+    public function testGeneralWithARestlingRecyclerRaids(): void
+    {
+        config(['bots.war.salvage_first.enabled' => true]);
+        $this->forceRaidRoll();
+
+        $bot = $this->createBot('general');
+        $player = $this->reloadPlayer($bot);
+
+        [$target, $targetUserId] = $this->createForeignTarget($player);
+        $target->addResources(new Resources(150000, 90000, 0, 0));
+
+        $this->setScore((int) $bot->user_id, 50000);
+        $this->setScore($targetUserId, 50000);
+        $this->createSpyIntel($player, $target, [
+            'metal' => 150000,
+            'crystal' => 90000,
+            'deuterium' => 0,
+        ]);
+
+        $home = $this->homePlanet($player);
+        $home->addUnit('light_fighter', 200);
+        $home->addUnit('recycler', 1);
+        $home->addResources(new Resources(0, 0, 100000, 0));
+
+        $this->playOnce($bot);
+
+        $coords = $target->getPlanetCoordinates();
+        $mission = FleetMission::where('user_id', $bot->user_id)
+            ->where('mission_type', 1)
+            ->where('galaxy_to', $coords->galaxy)
+            ->where('system_to', $coords->system)
+            ->where('position_to', $coords->position)
+            ->first();
+
+        $this->assertNotNull($mission, 'The salvage-first gate must lift once a recycler rests in the harbor.');
+        $this->assertGreaterThanOrEqual(
+            1,
+            (int) $mission->recycler,
+            'The resting recycler must ride the raid as the debris escort.',
+        );
+    }
+
+    /**
+     * The gate is profile-scoped: a general bot absent from the configured
+     * profile list raids without recyclers, exactly as before.
+     */
+    public function testSalvageFirstGateLeavesUnlistedProfilesAlone(): void
+    {
+        config([
+            'bots.war.salvage_first.enabled' => true,
+            'bots.war.salvage_first.profiles' => ['discoverer'],
+        ]);
+        $this->forceRaidRoll();
+
+        $bot = $this->createBot('general');
+        $player = $this->reloadPlayer($bot);
+
+        [$target, $targetUserId] = $this->createForeignTarget($player);
+        $target->addResources(new Resources(150000, 90000, 0, 0));
+
+        $this->setScore((int) $bot->user_id, 50000);
+        $this->setScore($targetUserId, 50000);
+        $this->createSpyIntel($player, $target, [
+            'metal' => 150000,
+            'crystal' => 90000,
+            'deuterium' => 0,
+        ]);
+
+        $home = $this->homePlanet($player);
+        $home->addUnit('light_fighter', 200);
+        $home->addResources(new Resources(0, 0, 100000, 0));
+
+        $this->playOnce($bot);
+
+        $coords = $target->getPlanetCoordinates();
+        $mission = FleetMission::where('user_id', $bot->user_id)
+            ->where('mission_type', 1)
+            ->where('galaxy_to', $coords->galaxy)
+            ->where('system_to', $coords->system)
+            ->where('position_to', $coords->position)
+            ->first();
+
+        $this->assertNotNull($mission, 'Profiles outside the salvage-first list must raid un gated.');
     }
 
     public function testSavesFleetFromOverwhelmingIncomingAttack(): void

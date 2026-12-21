@@ -280,6 +280,22 @@ return [
         // and the collector (0.3) never passes the attack gate above.
         'raid_probability_scale' => 0.4,
 
+        // Salvage-first raiding (fork-original, best-effort, NOT documented
+        // upstream): bots whose profile is listed here hold their raids
+        // until they own at least one recycler resting in their harbors. A
+        // raid without recyclers turns every kill into a debris field
+        // nobody harvests — and a resting recycler rides the strike fleet
+        // as the debris escort (attack.recycler_escort_max), so with hulls
+        // in harbor the battlefield is looted the hour the fight ends. The
+        // standing salvage corps (bots.recycle) is what builds the first
+        // hull; until it exists, listed bots scout but do not raid. Resting
+        // stock only: recyclers away on salvage runs do not count, which
+        // briefly pauses raiding while the harvest is in progress.
+        'salvage_first' => [
+            'enabled' => true,
+            'profiles' => ['general'],
+        ],
+
         // Interplanetary missile strikes. When a scouted target is worth
         // raiding but the battle sim says the fleet would lose, aggressive
         // personalities drop an IGM salvo on its defense and try again
