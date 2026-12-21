@@ -1221,17 +1221,29 @@ final class UtilityBrain implements BotBrain
         if ($holdings < $target) {
             $batchSize = (int) config('bots.military.defense_batch_size', 10);
 
-            // Strongest affordable tier wins; unmet research/shipyard gates or an
-            // unaffordable batch fall through to the next, cheaper tier.
+            // Strongest tier the purse can fund wins: the full batch when it
+            // stretches that far, otherwise a partial order of however many
+            // units it does stretch to — a heavy laser the wallet only partly
+            // affords still beats dropping the whole visit to rocket
+            // launchers. Only unmet research/shipyard gates, or a purse that
+            // cannot fund even one unit, fall through to the next, cheaper
+            // tier.
             foreach ($this->defenseTierOrder($personality) as $machineName) {
                 if (!ObjectService::objectRequirementsMet($machineName, $planet)) {
                     continue;
                 }
 
-                $queued = $this->queueUnits($planet, $machineName, $batchSize, withReserve: true);
+                $affordable = min(
+                    $batchSize,
+                    $this->maxAffordableUnits($planet, $machineName, withReserve: true),
+                );
 
-                if ($queued > 0) {
-                    return $queued;
+                if ($affordable > 0) {
+                    $queued = $this->queueUnits($planet, $machineName, $affordable, withReserve: true);
+
+                    if ($queued > 0) {
+                        return $queued;
+                    }
                 }
             }
         }
@@ -1814,15 +1826,25 @@ final class UtilityBrain implements BotBrain
 
         $batchSize = (int) config('bots.military.defense_batch_size', 10);
 
+        // The same partial-order ladder as the planetary defense: a strong
+        // garrison tier the purse only partly affords still beats dropping to
+        // a weaker one; only a tier no unit of can reach falls through.
         foreach ($this->defenseTierOrder($personality) as $machineName) {
             if (!ObjectService::objectRequirementsMet($machineName, $moon)) {
                 continue;
             }
 
-            $queued = $this->queueUnits($moon, $machineName, $batchSize, withReserve: false);
+            $affordable = min(
+                $batchSize,
+                $this->maxAffordableUnits($moon, $machineName, withReserve: false),
+            );
 
-            if ($queued > 0) {
-                return $queued;
+            if ($affordable > 0) {
+                $queued = $this->queueUnits($moon, $machineName, $affordable, withReserve: false);
+
+                if ($queued > 0) {
+                    return $queued;
+                }
             }
         }
 
@@ -2528,6 +2550,46 @@ final class UtilityBrain implements BotBrain
         }
 
         return true;
+    }
+
+    /**
+     * The most units of one machine the planet can pay for right now, with no
+     * upper cap: the biggest order the reserves still leave room for, under
+     * the same math `isAffordable` gates with — so a count returned here
+     * always passes that gate, and `queueUnits` (which re-checks through
+     * `isAffordable` and caps at the engine's own max build amount) stays the
+     * final arbiter regardless. Uncapped when no resource prices the machine;
+     * zero when even a single unit is out of reach.
+     */
+    private function maxAffordableUnits(
+        PlanetService $planet,
+        string $machineName,
+        bool $withReserve,
+    ): int {
+        try {
+            $price = ObjectService::getObjectPrice($machineName, $planet);
+        } catch (Throwable) {
+            return 0;
+        }
+
+        $current = $planet->getResources();
+        $reserveFraction = $withReserve ? (float) config('bots.economy.reserve_fraction', 0.1) : 0.0;
+
+        $max = PHP_INT_MAX;
+
+        foreach (['metal', 'crystal', 'deuterium'] as $resource) {
+            $unitPrice = $price->$resource->get();
+
+            if ($unitPrice <= 0) {
+                // A free resource never binds the order size.
+                continue;
+            }
+
+            $available = $current->$resource->get() * (1.0 - $reserveFraction);
+            $max = min($max, (int) floor($available / $unitPrice));
+        }
+
+        return $max;
     }
 
     /**
