@@ -1188,8 +1188,8 @@ class ExpeditionMission extends GameMission
         // Combat encounter gate (fork-original): the configured encounter chance
         // decides WHETHER an expedition runs into pirates or aliens; the
         // pirates/aliens weights only split the encounter between the two.
-        // Default 20%, halved to 10% for the Discoverer class through its
-        // enemy chance multiplier.
+        // Every class rolls the full gate — the former Discoverer halving was
+        // removed in the 2026-12-22 combat-gate rebalance.
         $piratesWeight = (float)($weights['pirates'] ?? 0);
         $aliensWeight = (float)($weights['aliens'] ?? 0);
         if ($piratesWeight > 0 || $aliensWeight > 0) {

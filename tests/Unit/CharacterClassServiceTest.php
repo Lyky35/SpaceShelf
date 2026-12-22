@@ -289,7 +289,9 @@ class CharacterClassServiceTest extends TestCase
         $collector = new User();
         $collector->character_class = CharacterClass::COLLECTOR->value;
 
-        $this->assertEquals(0.5, $this->characterClassService->getExpeditionEnemyChanceMultiplier($discoverer));
+        // The Discoverer enemy-chance halving was removed: every class now
+        // rolls the full encounter gate, so the multiplier is uniform 1.0.
+        $this->assertEquals(1.0, $this->characterClassService->getExpeditionEnemyChanceMultiplier($discoverer));
         $this->assertEquals(1.0, $this->characterClassService->getExpeditionEnemyChanceMultiplier($collector));
     }
 

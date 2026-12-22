@@ -612,7 +612,7 @@ class SettingsService
      */
     public function expeditionWeightShips(): float
     {
-        return (float)$this->get('expedition_weight_ships', '10');
+        return (float)$this->get('expedition_weight_ships', '6');
     }
 
     /**
@@ -622,7 +622,7 @@ class SettingsService
      */
     public function expeditionWeightResources(): float
     {
-        return (float)$this->get('expedition_weight_resources', '15');
+        return (float)$this->get('expedition_weight_resources', '6');
     }
 
     /**
@@ -632,7 +632,7 @@ class SettingsService
      */
     public function expeditionWeightDelay(): float
     {
-        return (float)$this->get('expedition_weight_delay', '6.26');
+        return (float)$this->get('expedition_weight_delay', '6.601');
     }
 
     /**
@@ -642,7 +642,7 @@ class SettingsService
      */
     public function expeditionWeightSpeedup(): float
     {
-        return (float)$this->get('expedition_weight_speedup', '2.295');
+        return (float)$this->get('expedition_weight_speedup', '2.42');
     }
 
     /**
@@ -652,7 +652,7 @@ class SettingsService
      */
     public function expeditionWeightNothing(): float
     {
-        return (float)$this->get('expedition_weight_nothing', '20.866');
+        return (float)$this->get('expedition_weight_nothing', '22.004');
     }
 
     /**
@@ -662,7 +662,7 @@ class SettingsService
      */
     public function expeditionWeightBlackHole(): float
     {
-        return (float)$this->get('expedition_weight_black_hole', '0.167');
+        return (float)$this->get('expedition_weight_black_hole', '0.176');
     }
 
     /**
@@ -672,7 +672,7 @@ class SettingsService
      */
     public function expeditionWeightPirates(): float
     {
-        return (float)$this->get('expedition_weight_pirates', '3.0');
+        return (float)$this->get('expedition_weight_pirates', '1.5');
     }
 
     /**
@@ -692,7 +692,7 @@ class SettingsService
      */
     public function expeditionWeightDarkMatter(): float
     {
-        return (float)$this->get('expedition_weight_dark_matter', '20.472');
+        return (float)$this->get('expedition_weight_dark_matter', '21.589');
     }
 
     /**
@@ -702,7 +702,7 @@ class SettingsService
      */
     public function expeditionWeightMerchant(): float
     {
-        return (float)$this->get('expedition_weight_merchant', '0.334');
+        return (float)$this->get('expedition_weight_merchant', '0.352');
     }
 
     /**
@@ -717,7 +717,7 @@ class SettingsService
      */
     public function expeditionWeightItems(): float
     {
-        return (float)$this->get('expedition_weight_items', '4.606');
+        return (float)$this->get('expedition_weight_items', '4.857');
     }
 
     /**
@@ -725,15 +725,16 @@ class SettingsService
      * combat encounter (pirates or aliens) instead of a peaceful outcome.
      *
      * This is the encounter gate: when it fires, the expedition_weight_pirates
-     * and expedition_weight_aliens settings only decide WHICH enemy is met.
-     * The Discoverer class halves the chance through its enemy chance
-     * multiplier (20% -> 10%).
+     * and expedition_weight_aliens settings only decide WHICH enemy is met
+     * (they split the encounter between the two types). Every character class
+     * rolls the full gate — the former Discoverer halving was removed in the
+     * 2026-12-22 combat-gate rebalance.
      *
      * @return float
      */
     public function expeditionCombatEncounterChance(): float
     {
-        return (float)$this->get('expedition_combat_encounter_chance', '20');
+        return (float)$this->get('expedition_combat_encounter_chance', '30');
     }
 
     /**

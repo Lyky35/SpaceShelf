@@ -13,10 +13,13 @@ use ReflectionClass;
 use Tests\FleetDispatchTestCase;
 
 /**
- * Test that Discoverer class has reduced combat encounter chance on expeditions.
+ * Test the expedition combat-encounter gate across character classes.
  *
- * According to the Discoverer class perks, they should have 50% reduced chance
- * of encountering pirates or aliens during expeditions.
+ * The Discoverer enemy-chance halving was removed: every class now rolls
+ * the full configured encounter gate (expedition_combat_encounter_chance),
+ * and the pirates/aliens weights only split an encounter between the two
+ * enemy types. These tests pin that Discoverer and Collector now see the
+ * same combat rate.
  */
 class ExpeditionDiscovererCombatReductionTest extends FleetDispatchTestCase
 {
@@ -81,18 +84,18 @@ class ExpeditionDiscovererCombatReductionTest extends FleetDispatchTestCase
     }
 
     /**
-     * Test that Discoverer class has reduced combat encounter rate.
+     * Test that Discoverer and Collector now see the same combat encounter rate.
      * Uses statistical sampling by calling selectRandomOutcome directly.
      *
      * With the encounter gate, the combat chance is a flat configured
      * percentage (expedition_combat_encounter_chance, tested here at 40%),
-     * not derived from the outcome weights. The Discoverer halves it through
-     * its enemy chance multiplier (40% -> 20%). The pirates/aliens weights
-     * only split an encounter between the two enemy types.
+     * not derived from the outcome weights. The Discoverer halving was
+     * removed, so both classes roll the full gate. The pirates/aliens
+     * weights only split an encounter between the two enemy types.
      *
      * @throws Exception
      */
-    public function testDiscovererHasReducedCombatEncounters(): void
+    public function testDiscovererAndCollectorSeeEqualCombatRates(): void
     {
         $this->basicSetup();
 
@@ -170,12 +173,12 @@ class ExpeditionDiscovererCombatReductionTest extends FleetDispatchTestCase
         // Calculate Collector combat rate
         $collectorCombatRate = $collectorCombatCount / $totalIterations;
 
-        // Expected rates with the gate at 40%:
+        // Expected rates with the gate at 40% (Discoverer halving removed):
         // Collector: combat = 40%
-        // Discoverer: combat = 40% * 0.5 = 20%
-        // Ratio: 0.5
+        // Discoverer: combat = 40% (full gate, no multiplier)
+        // Ratio: 1.0
         // With 1000 samples, allow a generous margin for statistical variance.
-        $expectedRatio = 0.5;
+        $expectedRatio = 1.0;
         $marginOfError = 0.20;
 
         $actualRatio = $collectorCombatRate > 0 ? $discovererCombatRate / $collectorCombatRate : 0;
@@ -185,16 +188,10 @@ class ExpeditionDiscovererCombatReductionTest extends FleetDispatchTestCase
         echo "Discoverer combat encounters: {$discovererCombatCount}/{$totalIterations} (" . round($discovererCombatRate * 100, 1) . "%)\n";
         echo "Collector combat encounters: {$collectorCombatCount}/{$totalIterations} (" . round($collectorCombatRate * 100, 1) . "%)\n";
         echo "Combat rate ratio (Discoverer/Collector): " . round($actualRatio, 3) . " (expected: ~{$expectedRatio})\n";
-        echo "Note: the 50% Discoverer multiplier halves the gate chance directly\n";
+        echo "Note: the Discoverer halving was removed; both classes roll the full gate\n";
 
-        // Assert that Discoverer has significantly fewer combat encounters
-        $this->assertLessThan(
-            $collectorCombatCount,
-            $discovererCombatCount,
-            'Discoverer should have fewer combat encounters than Collector'
-        );
-
-        // Assert that the ratio is approximately 0.5 (with margin of error)
+        // Assert that the Discoverer and Collector combat rates are approximately
+        // equal (ratio ~1.0, with margin of error for statistical variance).
         $this->assertGreaterThanOrEqual(
             $expectedRatio - $marginOfError,
             $actualRatio,
@@ -290,9 +287,9 @@ class ExpeditionDiscovererCombatReductionTest extends FleetDispatchTestCase
             }
         }
 
-        // With the encounter gate at 20% and the Discoverer multiplier of 0.5,
-        // combat should occur ~10% of the time and the three peaceful outcomes
-        // (equal weights) should split the remaining ~90% evenly (~30% each).
+        // With the encounter gate at 20% (Discoverer halving removed),
+        // combat should occur ~20% of the time and the three peaceful outcomes
+        // (equal weights) should split the remaining ~80% evenly (~26.7% each).
 
         $combatRate = $outcomes['combat'] / $totalIterations;
         $resourceRate = $outcomes['resources'] / $totalIterations;
@@ -313,9 +310,9 @@ class ExpeditionDiscovererCombatReductionTest extends FleetDispatchTestCase
             'Combat outcomes should be less common than non-combat outcomes combined'
         );
 
-        // The gate chance should match the configured 20% halved for Discoverer
-        // (500 samples at p=0.1, sd ~9.5: allow +/- 40).
-        $this->assertGreaterThanOrEqual(10, $outcomes['combat'], 'Combat encounters should occur at roughly 10%');
-        $this->assertLessThanOrEqual(90, $outcomes['combat'], 'Combat encounters should occur at roughly 10%');
+        // The gate chance should match the configured 20% (no Discoverer
+        // multiplier). 500 samples at p=0.2, sd ~8.9: allow +/- 40.
+        $this->assertGreaterThanOrEqual(60, $outcomes['combat'], 'Combat encounters should occur at roughly 20%');
+        $this->assertLessThanOrEqual(140, $outcomes['combat'], 'Combat encounters should occur at roughly 20%');
     }
 }

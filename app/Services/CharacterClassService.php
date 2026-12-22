@@ -540,18 +540,18 @@ class CharacterClassService
     }
 
     /**
-     * Get expedition enemy chance multiplier (Discoverer only).
-     * Returns multiplier (e.g., 0.5 for -50%).
+     * Get expedition enemy chance multiplier.
+     *
+     * The Discoverer enemy-chance halving was removed in the combat-gate
+     * rebalance: every class now rolls the full encounter gate, so this is
+     * a uniform 1.0. Kept as the single extension point for any future
+     * class-based encounter modifier.
      *
      * @param User $user
      * @return float
      */
     public function getExpeditionEnemyChanceMultiplier(User $user): float
     {
-        if ($this->isDiscoverer($user)) {
-            return 0.5; // -50% chance
-        }
-
         return 1.0;
     }
 
