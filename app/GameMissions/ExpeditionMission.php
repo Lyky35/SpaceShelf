@@ -273,10 +273,30 @@ class ExpeditionMission extends GameMission
         $this->messageService->sendSystemMessageToPlayer($player, ExpeditionFailed::class, ['message_variation_id' => $message_variation_id]);
 
         // Variation 9 is the super nova photo entry — shout the "Best Picture Of
-        // The Universe" candidate into the public universe chat (fork-original).
+        // The Universe" candidate into the public universe chat (fork-original)
+        // and record the photo as a daily contest entry.
         if ($message_variation_id === 9) {
             resolve(ChatService::class)->announceExpeditionBestPicture($player->getUsername());
+            $this->recordBestPictureEntry($mission);
         }
+    }
+
+    /**
+     * Record an expedition super-nova photo (ExpeditionFailed variation 9) as
+     * a "Best Picture Of The Universe" contest entry (fork-original). The
+     * daily spaceshelf:scheduler:award-best-picture-winner draw consumes one
+     * undrawn entry per run, grants a random catalog item and announces the
+     * winner in the public chat.
+     *
+     * @param FleetMission $mission
+     * @return void
+     */
+    private function recordBestPictureEntry(FleetMission $mission): void
+    {
+        DB::table('expedition_best_picture_entries')->insert([
+            'user_id' => $mission->user_id,
+            'captured_at' => now(),
+        ]);
     }
 
     /**
@@ -693,10 +713,11 @@ class ExpeditionMission extends GameMission
         DB::table('player_items')->insertOrIgnore($holding + ['quantity' => 0]);
         DB::table('player_items')->where($holding)->increment('quantity');
 
-        // Send a message to the player naming the item found.
-        $message_variation_id = ExpeditionGainItem::getRandomMessageVariationId();
+        // Send a message to the player naming the item found. Variation ids
+        // are pinned per grant source (see the ExpeditionGainItem docblock):
+        // peaceful finds always use variation 1.
         $this->messageService->sendSystemMessageToPlayer($player, ExpeditionGainItem::class, [
-            'message_variation_id' => $message_variation_id,
+            'message_variation_id' => 1,
             'item' => AuctionCatalog::display($itemKey, $itemVersion)['name'],
         ]);
     }
@@ -1016,7 +1037,9 @@ class ExpeditionMission extends GameMission
      * @param string $tier Shop-catalog tier (bronze/silver/gold).
      * @param int $messageVariationId Pinned ExpeditionGainItem variation id:
      *                                1 = peaceful find, 2 = battle trophy,
-     *                                3 = battle salvage.
+     *                                3 = battle salvage, 4 = Best Picture
+     *                                contest prize (granted by the daily
+     *                                award-best-picture-winner draw).
      * @return void
      */
     private function grantCatalogItem(PlayerService $player, string $tier, int $messageVariationId): void

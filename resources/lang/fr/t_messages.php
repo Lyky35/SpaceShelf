@@ -185,6 +185,7 @@ Chance de contre-espionnage : :chance%',
             '1' => 'Une flotte en fuite a laissé un objet derrière elle, afin de nous distraire et de faciliter sa fuite.',
             '2' => 'La flotte ennemie a été détruite ! En trophée de votre victoire, vos techniciens ont récupéré un :item sur le champ de bataille.',
             '3' => 'Votre flotte a été battue mais a échappé à la destruction. Pendant la retraite, vos techniciens ont récupéré un :item parmi les débris.',
+            '4' => 'Votre photo de la super nova a remporté le concours "Best Picture Of The Universe" ! En guise de prix, vous avez reçu un :item.',
         ],
     ],
     'expedition_failed_and_speedup' => [

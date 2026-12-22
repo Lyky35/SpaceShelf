@@ -3,6 +3,7 @@
 use OGame\Console\Commands\Bots\BotDiplomacy;
 use OGame\Console\Commands\Bots\BotPopulation;
 use OGame\Console\Commands\Bots\TickBots;
+use OGame\Console\Commands\Scheduler\AwardBestPictureWinner;
 use OGame\Console\Commands\Scheduler\CleanupDestroyedPlanets;
 use OGame\Console\Commands\Scheduler\CleanupWreckFields;
 use OGame\Console\Commands\Scheduler\DarkMatterRegenerateCommand;
@@ -15,6 +16,8 @@ use OGame\Console\Commands\Scheduler\ProcessOverdueMissions;
 use OGame\Console\Commands\Scheduler\PurgeInactiveAccounts;
 use OGame\Console\Commands\Scheduler\RecordScoreHistory;
 use OGame\Console\Commands\Scheduler\ResetDebrisFields;
+use OGame\Services\Auction\AuctionService;
+use OGame\Services\ImportExport\ImportExportService;
 
 /*
 |--------------------------------------------------------------------------
@@ -37,12 +40,17 @@ Schedule::command(GenerateHighscores::class)->dailyAt('00:00');
 Schedule::command(GenerateAllianceHighscores::class)->dailyAt('00:00');
 Schedule::command(GenerateHighscoreRanks::class)->dailyAt('00:00');
 
+// Daily "Best Picture Of The Universe" draw (fork-original): one winner is
+// drawn from the expedition super-nova photo entries, granted a random
+// catalog item and announced in the public chat.
+Schedule::command(AwardBestPictureWinner::class)->dailyAt('00:05')->withoutOverlapping();
+
 // Auctioneer bidding/settlement and import/export cargo settlement run on a
 // one-minute cadence (fork-original, best-effort). These are independent of
 // the daily highscore snapshot above, which stays on its 00:00 cycle.
-Schedule::call(fn () => app(\OGame\Services\Auction\AuctionService::class)->tick())
+Schedule::call(fn () => app(AuctionService::class)->tick())
     ->name('auctioneer:tick')->everyMinute()->withoutOverlapping(5);
-Schedule::call(fn () => app(\OGame\Services\ImportExport\ImportExportService::class)->settleExpired())
+Schedule::call(fn () => app(ImportExportService::class)->settleExpired())
     ->name('import-export:claim')->everyMinute()->withoutOverlapping(5);
 
 // Daily snapshot of scores and ship stats for the overview timeline charts

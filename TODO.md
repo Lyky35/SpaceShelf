@@ -115,7 +115,13 @@ where every player can talk, and system announcements surface:
   already-at-war early-return prevents re-announcement spam)
 - Moon creation (hook in `AttackMission`'s moon-creation branch)
 - Expedition "Best Picture Of The Universe" (hook in `ExpeditionMission`
-  when `ExpeditionFailed` variation 9 is rolled — photo entry)
+  when `ExpeditionFailed` variation 9 is rolled — photo entry). Since the
+  2026-12-22 rebalance the photo outcome is rarer (nothing weight
+  22.004 → 16.503, items 4.857 → 10.358) and each photo records an entry
+  in `expedition_best_picture_entries`; the daily
+  `spaceshelf:scheduler:award-best-picture-winner` draw (00:05) consumes
+  one undrawn entry, grants a random catalog item ('contest' movement,
+  `ExpeditionGainItem` variation 4) and announces the winner in chat.
 
 Implementation: reuses the upstream `chat_messages` table via migration
 `2026_12_04_000001` (`channel` = 'public' rows, `sender_name` for system

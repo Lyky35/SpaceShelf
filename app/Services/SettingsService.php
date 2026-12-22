@@ -648,11 +648,15 @@ class SettingsService
     /**
      * Returns the expedition outcome weight for nothing/failed (0-100 scale, relative).
      *
+     * Gave up 5.501 points of weight to the items outcome in the 2026-12-22
+     * best-picture-photo rebalance (the super-nova photo entry became rarer);
+     * see the expedition weight migration.
+     *
      * @return float
      */
     public function expeditionWeightNothing(): float
     {
-        return (float)$this->get('expedition_weight_nothing', '22.004');
+        return (float)$this->get('expedition_weight_nothing', '16.503');
     }
 
     /**
@@ -711,13 +715,15 @@ class SettingsService
      * The items outcome grants one shop-catalog item per find; it was 0 from
      * birth while the grant was a TODO, and the shop item catalog is
      * implemented now. It absorbed the mass ships gave up in the 2026-12-20
-     * rebalance (see the expedition weight migration).
+     * rebalance and the 5.501 points the nothing/failed outcome gave up in
+     * the 2026-12-22 best-picture-photo rebalance (see the expedition weight
+     * migrations).
      *
      * @return float
      */
     public function expeditionWeightItems(): float
     {
-        return (float)$this->get('expedition_weight_items', '4.857');
+        return (float)$this->get('expedition_weight_items', '10.358');
     }
 
     /**

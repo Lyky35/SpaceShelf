@@ -124,6 +124,16 @@ class ChatService
     }
 
     /**
+     * Announce a daily "Best Picture Of The Universe" contest winner on the public channel.
+     */
+    public function announceBestPictureWinner(string $playerName, string $itemName): ChatMessage
+    {
+        return $this->postSystemAnnouncement(
+            sprintf('🏆 %s has won the Best Picture Of The Universe competition — prize: %s!', $playerName, $itemName)
+        );
+    }
+
+    /**
      * Get recent messages from the public (universe-wide) chat channel.
      *
      * Only messages from the given age window (default 3 days) are shown;

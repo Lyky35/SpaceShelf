@@ -110,6 +110,11 @@ class PublicChatTest extends IsolatedAccountTestCase
      */
     public function testPublicHistoryEndpointEscapesText(): void
     {
+        // Scope to the rows this test creates: the live universe chat
+        // accumulates committed rows that the per-test transaction cannot
+        // hide (see testAlreadyAtWarDoesNotReannounce).
+        $baselineId = (int)ChatMessage::max('id');
+
         $this->post('/chat/public/send', ['text' => '<script>alert(1)</script>']);
         $this->chatService()->postSystemAnnouncement('System speaks.');
 
@@ -117,7 +122,10 @@ class PublicChatTest extends IsolatedAccountTestCase
         $response->assertStatus(200);
         $response->assertJson(['status' => 'OK']);
 
-        $items = $response->json('chatItems');
+        $items = array_values(array_filter(
+            $response->json('chatItems'),
+            static fn (array $item): bool => (int)$item['id'] > $baselineId,
+        ));
         $this->assertCount(2, $items);
 
         $userRow = $items[0];
@@ -163,11 +171,17 @@ class PublicChatTest extends IsolatedAccountTestCase
     {
         $other = User::factory()->create();
 
+        // Scope to the rows this test creates: the live universe chat
+        // accumulates committed war announcements that the per-test
+        // transaction cannot hide.
+        $baselineId = (int)ChatMessage::max('id');
+
         $diplomacyService = resolve(DiplomacyService::class);
         $diplomacyService->declareWar($this->currentUserId, $other->id);
         $diplomacyService->declareWar($this->currentUserId, $other->id);
 
-        $count = ChatMessage::where('channel', 'public')
+        $count = ChatMessage::where('id', '>', $baselineId)
+            ->where('channel', 'public')
             ->where('message', 'like', '%declared war%')
             ->count();
 
@@ -204,6 +218,11 @@ class PublicChatTest extends IsolatedAccountTestCase
      */
     public function testMessagesOlderThanWindowAreHidden(): void
     {
+        // Scope to the rows this test creates: the live universe chat
+        // accumulates committed rows that the per-test transaction cannot
+        // hide (see testAlreadyAtWarDoesNotReannounce).
+        $baselineId = (int)ChatMessage::max('id');
+
         $old = $this->chatService()->sendPublicMessage($this->currentUserId, 'Ancient chatter from four days ago.');
         $old->created_at = now()->subDays(4);
         $old->save();
@@ -216,7 +235,10 @@ class PublicChatTest extends IsolatedAccountTestCase
         $overview->assertDontSee('Ancient chatter from four days ago.');
 
         $response = $this->get('/chat/public/history');
-        $items = $response->json('chatItems');
+        $items = array_values(array_filter(
+            $response->json('chatItems'),
+            static fn (array $item): bool => (int)$item['id'] > $baselineId,
+        ));
         $this->assertCount(1, $items);
         $this->assertEquals('Fresh chatter inside the window.', $items[0]['text']);
     }

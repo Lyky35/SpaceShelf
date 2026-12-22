@@ -74,6 +74,9 @@ class ExpeditionItemGrantTest extends IsolatedAccountTestCase
             ->first();
         $this->assertNotNull($message);
         $params = json_decode((string) $message->params, true);
+        // Peaceful finds pin the message variation to 1 (see the
+        // ExpeditionGainItem docblock — ids are pinned per grant source).
+        $this->assertSame(1, $params['message_variation_id'] ?? null);
         $this->assertSame(
             AuctionCatalog::display($holding->item_key, (int) $holding->item_version)['name'],
             $params['item'] ?? null,

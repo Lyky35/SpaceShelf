@@ -245,11 +245,12 @@ Metal: :metal Crystal: :crystal Deuterium: :deuterium',
         'subject' => 'Expedition Result',
         // An expedition message can have different variations which are parsed by the ExpeditionGainItem class.
         // Ids are append-only and pinned per grant source: 1 = peaceful find, 2 = battle trophy (gold),
-        // 3 = battle salvage (bronze).
+        // 3 = battle salvage (bronze), 4 = Best Picture contest prize.
         'body' => [
             '1' => 'A fleeing fleet left a :item behind, in order to distract us in aid of their escape.',
             '2' => 'The enemy fleet was destroyed! As a trophy of your victory, your technicians recovered a :item from the battlefield.',
             '3' => 'Your fleet was beaten but escaped destruction. During the retreat, your technicians salvaged a :item from the wreckage.',
+            '4' => 'Your super nova picture won the "Best Picture Of The Universe" competition! As the prize, you received a :item.',
         ],
     ],
 
