@@ -14,6 +14,10 @@ use OGame\GameObjects\Models\Units\UnitCollection;
  * - NPC type (pirates have lower tech, aliens have higher tech)
  * - Random variation to keep battles unpredictable
  *
+ * Fleet composition is fork-original (best-effort, NOT documented upstream):
+ * enemy fleets consist exclusively of offensive ships — no cargo haulers, no
+ * probes — so every encounter is a real war fleet.
+ *
  * Fleet sizing is fork-original (best-effort, NOT documented upstream):
  * 80% of encounters generate a fleet about the same size as the one sent
  * on the expedition, 10% generate a smaller fleet, and 10% a larger one.
@@ -49,7 +53,7 @@ class NPCFleetGeneratorService
         $npcFleetValue = $this->rollFleetValue($playerFleetValue, $sizeBand, $npcType);
 
         // Generate fleet composition from the rolled value
-        $npcFleet = $this->generateMixedFleet($npcFleetValue, $npcType, $playerMaxTier);
+        $npcFleet = $this->generateAttackFleet($npcFleetValue, $npcType, $playerMaxTier);
 
         // Never send an empty fleet into battle: guarantee at least one
         // cheap combat ship so the encounter is always a real fight.
@@ -230,100 +234,101 @@ class NPCFleetGeneratorService
     }
 
     /**
-     * Generate a fleet of ships based on allocated value.
+     * Attack-ship pool for an NPC type, gated by the player's maximum ship
+     * tier so enemies never field hulls the player cannot counter. Pirates
+     * field cheaper ships; aliens field stronger ones and unlock the heavy
+     * tiers as the player's fleet advances.
      *
-     * Composition pattern: NPCs have mostly Large Cargo with just a few
-     * combat ships. Typical composition:
-     * - 1-2 random combat ships (70% chance)
-     * - 1 Espionage Probe (50% chance)
-     * - Rest filled with Large Cargo
+     * @param string $npcType 'pirate' or 'alien'
+     * @param int $playerMaxTier Player's maximum ship tier (1-4)
+     * @return array<int, string> Ship machine names the pool may draw from
+     */
+    private function attackShipPool(string $npcType, int $playerMaxTier): array
+    {
+        if ($npcType === 'pirate') {
+            $pool = ['light_fighter', 'heavy_fighter', 'cruiser'];
+            if ($playerMaxTier >= 2) {
+                $pool[] = 'battle_ship';
+            }
+
+            return $pool;
+        }
+
+        // Aliens get stronger ships
+        $pool = ['heavy_fighter', 'cruiser', 'battlecruiser'];
+        if ($playerMaxTier >= 2) {
+            $pool[] = 'battle_ship';
+        }
+        if ($playerMaxTier >= 3) {
+            $pool[] = 'destroyer';
+            $pool[] = 'reaper';
+            $pool[] = 'pathfinder';
+        }
+
+        return $pool;
+    }
+
+    /**
+     * Generate a fleet of pure attack ships for the allocated value.
+     *
+     * Fork-original composition (best-effort, NOT documented upstream): the
+     * whole budget is spent on offensive ships — never cargo haulers or
+     * probes. Ships are drawn uniformly at random from the type/tier pool
+     * and bought in small batches (up to 50 per draw) so the fleet mixes
+     * hulls instead of collapsing into a single cheap blob. The spend loop
+     * stops once the remainder drops below the cheapest pool ship's cost,
+     * which keeps the fleet value tight against the rolled budget (see
+     * rollFleetValue). An empty pool yields an empty fleet; the caller's
+     * fallback then guarantees at least one combat ship.
      *
      * @param int $allocatedValue Total value to spend on ships
      * @param string $npcType 'pirate' or 'alien'
      * @param int $playerMaxTier Player's maximum ship tier (1-4)
      * @return UnitCollection
      */
-    private function generateMixedFleet(int $allocatedValue, string $npcType, int $playerMaxTier): UnitCollection
+    private function generateAttackFleet(int $allocatedValue, string $npcType, int $playerMaxTier): UnitCollection
     {
         $objectService = app(ObjectService::class);
         $npcFleet = new UnitCollection();
+
+        // Resolve the pool once; ships that cannot be resolved are skipped.
+        $pool = [];
+        foreach ($this->attackShipPool($npcType, $playerMaxTier) as $shipType) {
+            try {
+                $ship = $objectService->getShipObjectByMachineName($shipType);
+                $pool[] = [$ship, (int)$ship->price->resources->sum()];
+            } catch (Exception $e) {
+                // Ship not found, skip
+            }
+        }
+
+        if ($pool === []) {
+            return $npcFleet;
+        }
+
+        // The cheapest pool ship is affordable for any remaining budget at
+        // or above its cost, which keeps the spend loop terminating.
+        $cheapestCost = min(array_column($pool, 1));
+
         $remainingValue = $allocatedValue;
-
-        // Add 1-2 random combat ships (optional, 70% chance)
-        if (random_int(1, 100) <= 70) {
-            $combatShipCount = random_int(1, 2);
-
-            // Select combat ships based on NPC type and player tier
-            if ($npcType === 'pirate') {
-                $possibleCombatShips = ['light_fighter', 'heavy_fighter', 'cruiser'];
-                if ($playerMaxTier >= 2) {
-                    $possibleCombatShips[] = 'battle_ship';
-                }
-            } else {
-                // Aliens get stronger ships
-                $possibleCombatShips = ['heavy_fighter', 'cruiser', 'battlecruiser'];
-                if ($playerMaxTier >= 2) {
-                    $possibleCombatShips[] = 'battle_ship';
-                }
-                if ($playerMaxTier >= 3) {
-                    $possibleCombatShips[] = 'destroyer';
-                    $possibleCombatShips[] = 'reaper';
-                    $possibleCombatShips[] = 'pathfinder';
+        while ($remainingValue >= $cheapestCost) {
+            $affordable = [];
+            foreach ($pool as $entry) {
+                if ($entry[1] <= $remainingValue) {
+                    $affordable[] = $entry;
                 }
             }
 
-            // Add 1-2 combat ships
-            for ($i = 0; $i < $combatShipCount; $i++) {
-                $shipType = $possibleCombatShips[array_rand($possibleCombatShips)];
-                try {
-                    $ship = $objectService->getShipObjectByMachineName($shipType);
-                    $shipCost = $ship->price->resources->sum();
-                    if ($remainingValue >= $shipCost) {
-                        $npcFleet->addUnit($ship, 1);
-                        $remainingValue -= $shipCost;
-                    }
-                } catch (Exception $e) {
-                    // Ship not found, skip
-                }
-            }
-        }
+            $pick = $affordable[array_rand($affordable)];
+            $ship = $pick[0];
+            $cost = $pick[1];
 
-        // Add 1 Espionage Probe (optional, 50% chance)
-        if (random_int(1, 100) <= 50) {
-            try {
-                $probe = $objectService->getShipObjectByMachineName('espionage_probe');
-                $probeCost = $probe->price->resources->sum();
-                if ($remainingValue >= $probeCost) {
-                    $npcFleet->addUnit($probe, 1);
-                    $remainingValue -= $probeCost;
-                }
-            } catch (Exception $e) {
-                // Probe not found, skip
-            }
-        }
+            // Small random batches keep the composition varied.
+            $maxBatch = max(1, min(intdiv($remainingValue, $cost), 50));
+            $count = random_int(1, $maxBatch);
 
-        // Fill the rest with Large Cargo (this is the bulk of the fleet)
-        try {
-            $largeCargo = $objectService->getShipObjectByMachineName('large_cargo');
-            $cargoCost = $largeCargo->price->resources->sum();
-            $cargoCount = (int)floor($remainingValue / $cargoCost);
-
-            if ($cargoCount > 0) {
-                $npcFleet->addUnit($largeCargo, $cargoCount);
-            }
-        } catch (Exception $e) {
-            // Large Cargo not found, try Small Cargo as fallback
-            try {
-                $smallCargo = $objectService->getShipObjectByMachineName('small_cargo');
-                $cargoCost = $smallCargo->price->resources->sum();
-                $cargoCount = (int)floor($remainingValue / $cargoCost);
-
-                if ($cargoCount > 0) {
-                    $npcFleet->addUnit($smallCargo, $cargoCount);
-                }
-            } catch (Exception $e) {
-                // Even small cargo failed
-            }
+            $npcFleet->addUnit($ship, $count);
+            $remainingValue -= $cost * $count;
         }
 
         return $npcFleet;

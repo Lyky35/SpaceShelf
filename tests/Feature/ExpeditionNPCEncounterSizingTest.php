@@ -12,6 +12,8 @@ use Tests\IsolatedAccountTestCase;
  * the enemy fleet is a random collection relative to the fleet sent on the
  * expedition — 80% about the same size, 10% smaller, 10% larger. The vanilla
  * enemy tech distinction is kept (pirates player tech - 3, aliens + 3).
+ * Enemy fleets consist exclusively of attack ships: no cargo haulers, no
+ * probes, and every encounter generates a fleet (never an empty one).
  */
 class ExpeditionNPCEncounterSizingTest extends IsolatedAccountTestCase
 {
@@ -33,8 +35,9 @@ class ExpeditionNPCEncounterSizingTest extends IsolatedAccountTestCase
         $player = $this->planetService->getPlayer();
         $this->assertNotNull($player);
 
-        // A big, uniform player fleet keeps the cargo-filler remainder
-        // negligible so rolled value bands classify unambiguously.
+        // A big, uniform player fleet keeps the spend remainder (below the
+        // cheapest pool ship's cost) negligible so rolled value bands
+        // classify unambiguously.
         $playerFleet = new UnitCollection();
         $playerFleet->addUnit(ObjectService::getUnitObjectByMachineName('large_cargo'), 500);
         $playerValue = $this->fleetValue($playerFleet);
@@ -75,6 +78,67 @@ class ExpeditionNPCEncounterSizingTest extends IsolatedAccountTestCase
         $this->assertLessThanOrEqual(130, $counts['smaller']);
         $this->assertGreaterThanOrEqual(20, $counts['larger']);
         $this->assertLessThanOrEqual(130, $counts['larger']);
+    }
+
+    /**
+     * Fork-original rule: pirate and alien fleets consist exclusively of
+     * offensive ships — never cargo haulers, probes, or colony ships — and
+     * the generator always produces a fleet, so every encounter is a real
+     * fight. The pools stay tier-gated by the player's max ship tier.
+     */
+    public function testNpcFleetsConsistOnlyOfAttackShips(): void
+    {
+        $player = $this->planetService->getPlayer();
+        $this->assertNotNull($player);
+
+        // Allowed pools per NPC type and player max tier, mirroring the
+        // generator's tier gates.
+        $expectedPools = [
+            'pirate' => [
+                1 => ['light_fighter', 'heavy_fighter', 'cruiser'],
+                2 => ['light_fighter', 'heavy_fighter', 'cruiser', 'battle_ship'],
+                3 => ['light_fighter', 'heavy_fighter', 'cruiser', 'battle_ship'],
+            ],
+            'alien' => [
+                1 => ['heavy_fighter', 'cruiser', 'battlecruiser'],
+                2 => ['heavy_fighter', 'cruiser', 'battlecruiser', 'battle_ship'],
+                3 => ['heavy_fighter', 'cruiser', 'battlecruiser', 'battle_ship', 'destroyer', 'reaper', 'pathfinder'],
+            ],
+        ];
+
+        // Player fleets that pin the tier: cargo-only = 1, +battle_ship = 2,
+        // +destroyer = 3.
+        $tierFleets = [
+            1 => [['large_cargo', 50]],
+            2 => [['large_cargo', 50], ['battle_ship', 5]],
+            3 => [['large_cargo', 50], ['battle_ship', 5], ['destroyer', 2]],
+        ];
+
+        $generator = resolve(NPCFleetGeneratorService::class);
+
+        foreach (['pirate', 'alien'] as $npcType) {
+            foreach ($tierFleets as $tier => $fleetSpec) {
+                $playerFleet = new UnitCollection();
+                foreach ($fleetSpec as [$machineName, $amount]) {
+                    $playerFleet->addUnit(ObjectService::getUnitObjectByMachineName($machineName), $amount);
+                }
+
+                for ($i = 0; $i < 40; $i++) {
+                    $data = $generator->generateEnemyFleet($playerFleet, $player, $npcType);
+                    $fleet = $data['fleet'];
+
+                    $this->assertGreaterThan(0, $fleet->getAmount(), "{$npcType} fleet must never be empty");
+
+                    foreach ($fleet->units as $unit) {
+                        $this->assertContains(
+                            $unit->unitObject->machine_name,
+                            $expectedPools[$npcType][$tier],
+                            "{$npcType} fleets may only contain attack ships from their pool",
+                        );
+                    }
+                }
+            }
+        }
     }
 
     public function testNpcTechLevelsKeepTheVanillaDistinction(): void
