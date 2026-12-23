@@ -15,28 +15,33 @@
 |   sub-step "Open the mission overview" and its 500 Dark Matter reward,
 |   and the Directive II chapter bonus (1,500 metal / 750 crystal /
 |   250 deuterium / 2,000 Dark Matter).
-| - NOT documented upstream and therefore intentionally absent: chapter V and
-|   VII content (Directive VI is the Lifeforms chapter, skipped entirely as
-|   lifeforms are unimplemented), the Directive I chapter bonus and
-|   per-mission sub-step texts for Directive II. Chapters appear as tabs as
-|   soon as they are defined here.
+| - NOT documented upstream and therefore intentionally absent: chapter VII
+|   content, the Directive I chapter bonus and the Directive II per-mission
+|   sub-step texts. Chapters appear as tabs as soon as they are defined here.
 | - Best-effort, NOT verified: the per-mission rewards of Directive II, the
 |   Directive I mission set beyond the verified "Welcome Cadet!" entry (the
 |   resource-collection missions are themed on "A Sound Economy" and titled
 |   with in-game building/unit names), the entire Directive III science
 |   chapter (its title, its one-per-technology research missions and its
-|   rewards; mission titles reuse the exact in-game research names), and the
+|   rewards; mission titles reuse the exact in-game research names), the
 |   Directive IV defense chapter (its title and one building_level mission
 |   per defense structure, completed at structure level 1; titles reuse the
-|   exact in-game defense structure names). They
+|   exact in-game defense structure names) and the Directive V fleet +
+|   Directive VI defense chapters (one unit_count mission per ship / defense
+|   structure at 10/100/1000 held on any planet; titles are "Build N <name>"
+|   with the exact in-game machine names). They
 |   follow the scale of the verified chapter bonus and of the other documented
 |   rewards; replace them once the vanilla quest data can be dumped from a
 |   live universe. Each such reward is marked below. Vanilla's Directive IV
-|   is the confirmed "Deep Space" chapter (docs/DIRECTIVES-PLAN.md §1); this
-|   fork's Directive IV is a deliberately defense-themed stand-in, and the one
+|   is the confirmed "Deep Space" chapter and vanilla's Directive VI is the
+|   "Alien Life" chapter (docs/DIRECTIVES-PLAN.md §1); this
+|   fork's Directive IV is a deliberately defense-themed stand-in, and this
+|   fork's Directive VI deliberately repurposes the Alien Life slot for a
+|   defense-themed chapter (lifeforms are unimplemented, upstream #228) - a
+|   fork divergence to record. The one
 |   sourced vanilla Directive IV mission fragment, "Dispatch an expeditionary
-|   fleet" (plan §1), is intentionally NOT part of it - it lands once the
-|   vanilla quest data can be dumped.
+|   fleet" (plan §1), is intentionally NOT part of Directive IV - it lands once
+|   the vanilla quest data can be dumped.
 |
 | Mission condition types (implemented in DirectiveService):
 | - activity: one-off marker (see DirectiveService::ACTIVITY_*)
@@ -44,7 +49,10 @@
 | - building_level: {object, target, scope: any|active} - any leveled planet
 |   object, including defense structures
 | - research_level: {object, target}
-| - unit_count: {objects: [machine_name, ...], target, scope: any}
+| - unit_count: {objects: [machine_name, ...], target, scope: any} - sums the
+|   ship AND defense units held on the scoped planets (machine names are
+|   unique across the categories, so every requested machine is counted
+|   exactly once)
 |
 | Rewards keys: metal, crystal, deuterium, dark_matter and units
 | (machine_name => amount). Resources and units are granted to the planet
@@ -543,6 +551,9 @@ return [
                 // Rewards follow the scale of the other chapters' best-effort
                 // rewards. Replace the whole chapter once the vanilla quest
                 // data can be dumped from a live universe.
+                // (2026-12-23: the Interplanetary Missiles mission was added to
+                // complete the defense screen list - the chapter originally
+                // covered 9 of the 10 structures.)
                 'iv_rocket_launcher' => [
                     'title' => 't_directives.missions.iv_rocket_launcher.title',
                     'condition' => [
@@ -663,6 +674,1155 @@ return [
                         'metal' => 2000, // best-effort, not documented upstream
                         'crystal' => 800, // best-effort, not documented upstream
                         'deuterium' => 400, // best-effort, not documented upstream
+                    ],
+                ],
+                'iv_interplanetary_missile' => [
+                    'title' => 't_directives.missions.iv_interplanetary_missile.title',
+                    'condition' => [
+                        'type' => 'building_level',
+                        'object' => 'interplanetary_missile',
+                        'target' => 1,
+                        'scope' => 'any',
+                    ],
+                    'rewards' => [
+                        'metal' => 2500, // best-effort, not documented upstream
+                        'crystal' => 1000, // best-effort, not documented upstream
+                        'deuterium' => 500, // best-effort, not documented upstream
+                    ],
+                ],
+            ],
+        ],
+        'directive_v' => [
+            'tab' => 'V',
+            'title' => 't_directives.chapters.directive_v.title',
+            'chapter_rewards' => [
+                'metal' => 6000, // best-effort, not documented upstream
+                'crystal' => 3000, // best-effort, not documented upstream
+                'deuterium' => 1500, // best-effort, not documented upstream
+                'dark_matter' => 5000, // best-effort, not documented upstream
+            ],
+            'missions' => [
+                // The Directive V chapter is entirely best-effort (NOT
+                // documented upstream): vanilla's Directive V quest text has
+                // never been sourced. The chapter is themed on fleet building -
+                // one unit_count mission per shipyard ship, all 17 of them (the
+                // 10 on the military tab and the 7 on the civilian tab, in
+                // screen order), each completed by holding 10/100/1000 of that
+                // ship on any planet. Titles are "Build N <name>" reusing the
+                // exact in-game ship names; completion is sticky once recorded,
+                // matching the "Build N" current-holdings semantics (ships that
+                // later sail away with a fleet keep the mission completed).
+                // Rewards scale per tier (tier 100 pays 4x the tier-10 reward,
+                // tier 1000 pays 12x) and per ship value class (utility < light
+                // warship < medium warship < heavy warship), following the scale
+                // of the other chapters' best-effort rewards. Replace the whole
+                // chapter once the vanilla quest data can be dumped from a live
+                // universe.
+                'v_light_fighter_10' => [
+                    'title' => 't_directives.missions.v_light_fighter_10.title',
+                    'condition' => [
+                        'type' => 'unit_count',
+                        'objects' => ['light_fighter'],
+                        'target' => 10,
+                        'scope' => 'any',
+                    ],
+                    'rewards' => [
+                        'metal' => 600, // best-effort, not documented upstream
+                        'crystal' => 300, // best-effort, not documented upstream
+                    ],
+                ],
+                'v_light_fighter_100' => [
+                    'title' => 't_directives.missions.v_light_fighter_100.title',
+                    'condition' => [
+                        'type' => 'unit_count',
+                        'objects' => ['light_fighter'],
+                        'target' => 100,
+                        'scope' => 'any',
+                    ],
+                    'rewards' => [
+                        'metal' => 2400, // best-effort, not documented upstream
+                        'crystal' => 1200, // best-effort, not documented upstream
+                    ],
+                ],
+                'v_light_fighter_1000' => [
+                    'title' => 't_directives.missions.v_light_fighter_1000.title',
+                    'condition' => [
+                        'type' => 'unit_count',
+                        'objects' => ['light_fighter'],
+                        'target' => 1000,
+                        'scope' => 'any',
+                    ],
+                    'rewards' => [
+                        'metal' => 7200, // best-effort, not documented upstream
+                        'crystal' => 3600, // best-effort, not documented upstream
+                    ],
+                ],
+                'v_heavy_fighter_10' => [
+                    'title' => 't_directives.missions.v_heavy_fighter_10.title',
+                    'condition' => [
+                        'type' => 'unit_count',
+                        'objects' => ['heavy_fighter'],
+                        'target' => 10,
+                        'scope' => 'any',
+                    ],
+                    'rewards' => [
+                        'metal' => 600, // best-effort, not documented upstream
+                        'crystal' => 300, // best-effort, not documented upstream
+                    ],
+                ],
+                'v_heavy_fighter_100' => [
+                    'title' => 't_directives.missions.v_heavy_fighter_100.title',
+                    'condition' => [
+                        'type' => 'unit_count',
+                        'objects' => ['heavy_fighter'],
+                        'target' => 100,
+                        'scope' => 'any',
+                    ],
+                    'rewards' => [
+                        'metal' => 2400, // best-effort, not documented upstream
+                        'crystal' => 1200, // best-effort, not documented upstream
+                    ],
+                ],
+                'v_heavy_fighter_1000' => [
+                    'title' => 't_directives.missions.v_heavy_fighter_1000.title',
+                    'condition' => [
+                        'type' => 'unit_count',
+                        'objects' => ['heavy_fighter'],
+                        'target' => 1000,
+                        'scope' => 'any',
+                    ],
+                    'rewards' => [
+                        'metal' => 7200, // best-effort, not documented upstream
+                        'crystal' => 3600, // best-effort, not documented upstream
+                    ],
+                ],
+                'v_cruiser_10' => [
+                    'title' => 't_directives.missions.v_cruiser_10.title',
+                    'condition' => [
+                        'type' => 'unit_count',
+                        'objects' => ['cruiser'],
+                        'target' => 10,
+                        'scope' => 'any',
+                    ],
+                    'rewards' => [
+                        'metal' => 900, // best-effort, not documented upstream
+                        'crystal' => 450, // best-effort, not documented upstream
+                    ],
+                ],
+                'v_cruiser_100' => [
+                    'title' => 't_directives.missions.v_cruiser_100.title',
+                    'condition' => [
+                        'type' => 'unit_count',
+                        'objects' => ['cruiser'],
+                        'target' => 100,
+                        'scope' => 'any',
+                    ],
+                    'rewards' => [
+                        'metal' => 3600, // best-effort, not documented upstream
+                        'crystal' => 1800, // best-effort, not documented upstream
+                    ],
+                ],
+                'v_cruiser_1000' => [
+                    'title' => 't_directives.missions.v_cruiser_1000.title',
+                    'condition' => [
+                        'type' => 'unit_count',
+                        'objects' => ['cruiser'],
+                        'target' => 1000,
+                        'scope' => 'any',
+                    ],
+                    'rewards' => [
+                        'metal' => 10800, // best-effort, not documented upstream
+                        'crystal' => 5400, // best-effort, not documented upstream
+                    ],
+                ],
+                'v_battle_ship_10' => [
+                    'title' => 't_directives.missions.v_battle_ship_10.title',
+                    'condition' => [
+                        'type' => 'unit_count',
+                        'objects' => ['battle_ship'],
+                        'target' => 10,
+                        'scope' => 'any',
+                    ],
+                    'rewards' => [
+                        'metal' => 900, // best-effort, not documented upstream
+                        'crystal' => 450, // best-effort, not documented upstream
+                    ],
+                ],
+                'v_battle_ship_100' => [
+                    'title' => 't_directives.missions.v_battle_ship_100.title',
+                    'condition' => [
+                        'type' => 'unit_count',
+                        'objects' => ['battle_ship'],
+                        'target' => 100,
+                        'scope' => 'any',
+                    ],
+                    'rewards' => [
+                        'metal' => 3600, // best-effort, not documented upstream
+                        'crystal' => 1800, // best-effort, not documented upstream
+                    ],
+                ],
+                'v_battle_ship_1000' => [
+                    'title' => 't_directives.missions.v_battle_ship_1000.title',
+                    'condition' => [
+                        'type' => 'unit_count',
+                        'objects' => ['battle_ship'],
+                        'target' => 1000,
+                        'scope' => 'any',
+                    ],
+                    'rewards' => [
+                        'metal' => 10800, // best-effort, not documented upstream
+                        'crystal' => 5400, // best-effort, not documented upstream
+                    ],
+                ],
+                'v_battlecruiser_10' => [
+                    'title' => 't_directives.missions.v_battlecruiser_10.title',
+                    'condition' => [
+                        'type' => 'unit_count',
+                        'objects' => ['battlecruiser'],
+                        'target' => 10,
+                        'scope' => 'any',
+                    ],
+                    'rewards' => [
+                        'metal' => 1200, // best-effort, not documented upstream
+                        'crystal' => 600, // best-effort, not documented upstream
+                        'deuterium' => 200, // best-effort, not documented upstream
+                    ],
+                ],
+                'v_battlecruiser_100' => [
+                    'title' => 't_directives.missions.v_battlecruiser_100.title',
+                    'condition' => [
+                        'type' => 'unit_count',
+                        'objects' => ['battlecruiser'],
+                        'target' => 100,
+                        'scope' => 'any',
+                    ],
+                    'rewards' => [
+                        'metal' => 4800, // best-effort, not documented upstream
+                        'crystal' => 2400, // best-effort, not documented upstream
+                        'deuterium' => 800, // best-effort, not documented upstream
+                    ],
+                ],
+                'v_battlecruiser_1000' => [
+                    'title' => 't_directives.missions.v_battlecruiser_1000.title',
+                    'condition' => [
+                        'type' => 'unit_count',
+                        'objects' => ['battlecruiser'],
+                        'target' => 1000,
+                        'scope' => 'any',
+                    ],
+                    'rewards' => [
+                        'metal' => 14400, // best-effort, not documented upstream
+                        'crystal' => 7200, // best-effort, not documented upstream
+                        'deuterium' => 2400, // best-effort, not documented upstream
+                    ],
+                ],
+                'v_bomber_10' => [
+                    'title' => 't_directives.missions.v_bomber_10.title',
+                    'condition' => [
+                        'type' => 'unit_count',
+                        'objects' => ['bomber'],
+                        'target' => 10,
+                        'scope' => 'any',
+                    ],
+                    'rewards' => [
+                        'metal' => 900, // best-effort, not documented upstream
+                        'crystal' => 450, // best-effort, not documented upstream
+                    ],
+                ],
+                'v_bomber_100' => [
+                    'title' => 't_directives.missions.v_bomber_100.title',
+                    'condition' => [
+                        'type' => 'unit_count',
+                        'objects' => ['bomber'],
+                        'target' => 100,
+                        'scope' => 'any',
+                    ],
+                    'rewards' => [
+                        'metal' => 3600, // best-effort, not documented upstream
+                        'crystal' => 1800, // best-effort, not documented upstream
+                    ],
+                ],
+                'v_bomber_1000' => [
+                    'title' => 't_directives.missions.v_bomber_1000.title',
+                    'condition' => [
+                        'type' => 'unit_count',
+                        'objects' => ['bomber'],
+                        'target' => 1000,
+                        'scope' => 'any',
+                    ],
+                    'rewards' => [
+                        'metal' => 10800, // best-effort, not documented upstream
+                        'crystal' => 5400, // best-effort, not documented upstream
+                    ],
+                ],
+                'v_destroyer_10' => [
+                    'title' => 't_directives.missions.v_destroyer_10.title',
+                    'condition' => [
+                        'type' => 'unit_count',
+                        'objects' => ['destroyer'],
+                        'target' => 10,
+                        'scope' => 'any',
+                    ],
+                    'rewards' => [
+                        'metal' => 900, // best-effort, not documented upstream
+                        'crystal' => 450, // best-effort, not documented upstream
+                    ],
+                ],
+                'v_destroyer_100' => [
+                    'title' => 't_directives.missions.v_destroyer_100.title',
+                    'condition' => [
+                        'type' => 'unit_count',
+                        'objects' => ['destroyer'],
+                        'target' => 100,
+                        'scope' => 'any',
+                    ],
+                    'rewards' => [
+                        'metal' => 3600, // best-effort, not documented upstream
+                        'crystal' => 1800, // best-effort, not documented upstream
+                    ],
+                ],
+                'v_destroyer_1000' => [
+                    'title' => 't_directives.missions.v_destroyer_1000.title',
+                    'condition' => [
+                        'type' => 'unit_count',
+                        'objects' => ['destroyer'],
+                        'target' => 1000,
+                        'scope' => 'any',
+                    ],
+                    'rewards' => [
+                        'metal' => 10800, // best-effort, not documented upstream
+                        'crystal' => 5400, // best-effort, not documented upstream
+                    ],
+                ],
+                'v_deathstar_10' => [
+                    'title' => 't_directives.missions.v_deathstar_10.title',
+                    'condition' => [
+                        'type' => 'unit_count',
+                        'objects' => ['deathstar'],
+                        'target' => 10,
+                        'scope' => 'any',
+                    ],
+                    'rewards' => [
+                        'metal' => 1200, // best-effort, not documented upstream
+                        'crystal' => 600, // best-effort, not documented upstream
+                        'deuterium' => 200, // best-effort, not documented upstream
+                    ],
+                ],
+                'v_deathstar_100' => [
+                    'title' => 't_directives.missions.v_deathstar_100.title',
+                    'condition' => [
+                        'type' => 'unit_count',
+                        'objects' => ['deathstar'],
+                        'target' => 100,
+                        'scope' => 'any',
+                    ],
+                    'rewards' => [
+                        'metal' => 4800, // best-effort, not documented upstream
+                        'crystal' => 2400, // best-effort, not documented upstream
+                        'deuterium' => 800, // best-effort, not documented upstream
+                    ],
+                ],
+                'v_deathstar_1000' => [
+                    'title' => 't_directives.missions.v_deathstar_1000.title',
+                    'condition' => [
+                        'type' => 'unit_count',
+                        'objects' => ['deathstar'],
+                        'target' => 1000,
+                        'scope' => 'any',
+                    ],
+                    'rewards' => [
+                        'metal' => 14400, // best-effort, not documented upstream
+                        'crystal' => 7200, // best-effort, not documented upstream
+                        'deuterium' => 2400, // best-effort, not documented upstream
+                    ],
+                ],
+                'v_reaper_10' => [
+                    'title' => 't_directives.missions.v_reaper_10.title',
+                    'condition' => [
+                        'type' => 'unit_count',
+                        'objects' => ['reaper'],
+                        'target' => 10,
+                        'scope' => 'any',
+                    ],
+                    'rewards' => [
+                        'metal' => 1200, // best-effort, not documented upstream
+                        'crystal' => 600, // best-effort, not documented upstream
+                        'deuterium' => 200, // best-effort, not documented upstream
+                    ],
+                ],
+                'v_reaper_100' => [
+                    'title' => 't_directives.missions.v_reaper_100.title',
+                    'condition' => [
+                        'type' => 'unit_count',
+                        'objects' => ['reaper'],
+                        'target' => 100,
+                        'scope' => 'any',
+                    ],
+                    'rewards' => [
+                        'metal' => 4800, // best-effort, not documented upstream
+                        'crystal' => 2400, // best-effort, not documented upstream
+                        'deuterium' => 800, // best-effort, not documented upstream
+                    ],
+                ],
+                'v_reaper_1000' => [
+                    'title' => 't_directives.missions.v_reaper_1000.title',
+                    'condition' => [
+                        'type' => 'unit_count',
+                        'objects' => ['reaper'],
+                        'target' => 1000,
+                        'scope' => 'any',
+                    ],
+                    'rewards' => [
+                        'metal' => 14400, // best-effort, not documented upstream
+                        'crystal' => 7200, // best-effort, not documented upstream
+                        'deuterium' => 2400, // best-effort, not documented upstream
+                    ],
+                ],
+                'v_pathfinder_10' => [
+                    'title' => 't_directives.missions.v_pathfinder_10.title',
+                    'condition' => [
+                        'type' => 'unit_count',
+                        'objects' => ['pathfinder'],
+                        'target' => 10,
+                        'scope' => 'any',
+                    ],
+                    'rewards' => [
+                        'metal' => 400, // best-effort, not documented upstream
+                        'crystal' => 200, // best-effort, not documented upstream
+                    ],
+                ],
+                'v_pathfinder_100' => [
+                    'title' => 't_directives.missions.v_pathfinder_100.title',
+                    'condition' => [
+                        'type' => 'unit_count',
+                        'objects' => ['pathfinder'],
+                        'target' => 100,
+                        'scope' => 'any',
+                    ],
+                    'rewards' => [
+                        'metal' => 1600, // best-effort, not documented upstream
+                        'crystal' => 800, // best-effort, not documented upstream
+                    ],
+                ],
+                'v_pathfinder_1000' => [
+                    'title' => 't_directives.missions.v_pathfinder_1000.title',
+                    'condition' => [
+                        'type' => 'unit_count',
+                        'objects' => ['pathfinder'],
+                        'target' => 1000,
+                        'scope' => 'any',
+                    ],
+                    'rewards' => [
+                        'metal' => 4800, // best-effort, not documented upstream
+                        'crystal' => 2400, // best-effort, not documented upstream
+                    ],
+                ],
+                'v_small_cargo_10' => [
+                    'title' => 't_directives.missions.v_small_cargo_10.title',
+                    'condition' => [
+                        'type' => 'unit_count',
+                        'objects' => ['small_cargo'],
+                        'target' => 10,
+                        'scope' => 'any',
+                    ],
+                    'rewards' => [
+                        'metal' => 400, // best-effort, not documented upstream
+                        'crystal' => 200, // best-effort, not documented upstream
+                    ],
+                ],
+                'v_small_cargo_100' => [
+                    'title' => 't_directives.missions.v_small_cargo_100.title',
+                    'condition' => [
+                        'type' => 'unit_count',
+                        'objects' => ['small_cargo'],
+                        'target' => 100,
+                        'scope' => 'any',
+                    ],
+                    'rewards' => [
+                        'metal' => 1600, // best-effort, not documented upstream
+                        'crystal' => 800, // best-effort, not documented upstream
+                    ],
+                ],
+                'v_small_cargo_1000' => [
+                    'title' => 't_directives.missions.v_small_cargo_1000.title',
+                    'condition' => [
+                        'type' => 'unit_count',
+                        'objects' => ['small_cargo'],
+                        'target' => 1000,
+                        'scope' => 'any',
+                    ],
+                    'rewards' => [
+                        'metal' => 4800, // best-effort, not documented upstream
+                        'crystal' => 2400, // best-effort, not documented upstream
+                    ],
+                ],
+                'v_large_cargo_10' => [
+                    'title' => 't_directives.missions.v_large_cargo_10.title',
+                    'condition' => [
+                        'type' => 'unit_count',
+                        'objects' => ['large_cargo'],
+                        'target' => 10,
+                        'scope' => 'any',
+                    ],
+                    'rewards' => [
+                        'metal' => 400, // best-effort, not documented upstream
+                        'crystal' => 200, // best-effort, not documented upstream
+                    ],
+                ],
+                'v_large_cargo_100' => [
+                    'title' => 't_directives.missions.v_large_cargo_100.title',
+                    'condition' => [
+                        'type' => 'unit_count',
+                        'objects' => ['large_cargo'],
+                        'target' => 100,
+                        'scope' => 'any',
+                    ],
+                    'rewards' => [
+                        'metal' => 1600, // best-effort, not documented upstream
+                        'crystal' => 800, // best-effort, not documented upstream
+                    ],
+                ],
+                'v_large_cargo_1000' => [
+                    'title' => 't_directives.missions.v_large_cargo_1000.title',
+                    'condition' => [
+                        'type' => 'unit_count',
+                        'objects' => ['large_cargo'],
+                        'target' => 1000,
+                        'scope' => 'any',
+                    ],
+                    'rewards' => [
+                        'metal' => 4800, // best-effort, not documented upstream
+                        'crystal' => 2400, // best-effort, not documented upstream
+                    ],
+                ],
+                'v_colony_ship_10' => [
+                    'title' => 't_directives.missions.v_colony_ship_10.title',
+                    'condition' => [
+                        'type' => 'unit_count',
+                        'objects' => ['colony_ship'],
+                        'target' => 10,
+                        'scope' => 'any',
+                    ],
+                    'rewards' => [
+                        'metal' => 400, // best-effort, not documented upstream
+                        'crystal' => 200, // best-effort, not documented upstream
+                    ],
+                ],
+                'v_colony_ship_100' => [
+                    'title' => 't_directives.missions.v_colony_ship_100.title',
+                    'condition' => [
+                        'type' => 'unit_count',
+                        'objects' => ['colony_ship'],
+                        'target' => 100,
+                        'scope' => 'any',
+                    ],
+                    'rewards' => [
+                        'metal' => 1600, // best-effort, not documented upstream
+                        'crystal' => 800, // best-effort, not documented upstream
+                    ],
+                ],
+                'v_colony_ship_1000' => [
+                    'title' => 't_directives.missions.v_colony_ship_1000.title',
+                    'condition' => [
+                        'type' => 'unit_count',
+                        'objects' => ['colony_ship'],
+                        'target' => 1000,
+                        'scope' => 'any',
+                    ],
+                    'rewards' => [
+                        'metal' => 4800, // best-effort, not documented upstream
+                        'crystal' => 2400, // best-effort, not documented upstream
+                    ],
+                ],
+                'v_recycler_10' => [
+                    'title' => 't_directives.missions.v_recycler_10.title',
+                    'condition' => [
+                        'type' => 'unit_count',
+                        'objects' => ['recycler'],
+                        'target' => 10,
+                        'scope' => 'any',
+                    ],
+                    'rewards' => [
+                        'metal' => 400, // best-effort, not documented upstream
+                        'crystal' => 200, // best-effort, not documented upstream
+                    ],
+                ],
+                'v_recycler_100' => [
+                    'title' => 't_directives.missions.v_recycler_100.title',
+                    'condition' => [
+                        'type' => 'unit_count',
+                        'objects' => ['recycler'],
+                        'target' => 100,
+                        'scope' => 'any',
+                    ],
+                    'rewards' => [
+                        'metal' => 1600, // best-effort, not documented upstream
+                        'crystal' => 800, // best-effort, not documented upstream
+                    ],
+                ],
+                'v_recycler_1000' => [
+                    'title' => 't_directives.missions.v_recycler_1000.title',
+                    'condition' => [
+                        'type' => 'unit_count',
+                        'objects' => ['recycler'],
+                        'target' => 1000,
+                        'scope' => 'any',
+                    ],
+                    'rewards' => [
+                        'metal' => 4800, // best-effort, not documented upstream
+                        'crystal' => 2400, // best-effort, not documented upstream
+                    ],
+                ],
+                'v_espionage_probe_10' => [
+                    'title' => 't_directives.missions.v_espionage_probe_10.title',
+                    'condition' => [
+                        'type' => 'unit_count',
+                        'objects' => ['espionage_probe'],
+                        'target' => 10,
+                        'scope' => 'any',
+                    ],
+                    'rewards' => [
+                        'metal' => 400, // best-effort, not documented upstream
+                        'crystal' => 200, // best-effort, not documented upstream
+                    ],
+                ],
+                'v_espionage_probe_100' => [
+                    'title' => 't_directives.missions.v_espionage_probe_100.title',
+                    'condition' => [
+                        'type' => 'unit_count',
+                        'objects' => ['espionage_probe'],
+                        'target' => 100,
+                        'scope' => 'any',
+                    ],
+                    'rewards' => [
+                        'metal' => 1600, // best-effort, not documented upstream
+                        'crystal' => 800, // best-effort, not documented upstream
+                    ],
+                ],
+                'v_espionage_probe_1000' => [
+                    'title' => 't_directives.missions.v_espionage_probe_1000.title',
+                    'condition' => [
+                        'type' => 'unit_count',
+                        'objects' => ['espionage_probe'],
+                        'target' => 1000,
+                        'scope' => 'any',
+                    ],
+                    'rewards' => [
+                        'metal' => 4800, // best-effort, not documented upstream
+                        'crystal' => 2400, // best-effort, not documented upstream
+                    ],
+                ],
+                'v_solar_satellite_10' => [
+                    'title' => 't_directives.missions.v_solar_satellite_10.title',
+                    'condition' => [
+                        'type' => 'unit_count',
+                        'objects' => ['solar_satellite'],
+                        'target' => 10,
+                        'scope' => 'any',
+                    ],
+                    'rewards' => [
+                        'metal' => 400, // best-effort, not documented upstream
+                        'crystal' => 200, // best-effort, not documented upstream
+                    ],
+                ],
+                'v_solar_satellite_100' => [
+                    'title' => 't_directives.missions.v_solar_satellite_100.title',
+                    'condition' => [
+                        'type' => 'unit_count',
+                        'objects' => ['solar_satellite'],
+                        'target' => 100,
+                        'scope' => 'any',
+                    ],
+                    'rewards' => [
+                        'metal' => 1600, // best-effort, not documented upstream
+                        'crystal' => 800, // best-effort, not documented upstream
+                    ],
+                ],
+                'v_solar_satellite_1000' => [
+                    'title' => 't_directives.missions.v_solar_satellite_1000.title',
+                    'condition' => [
+                        'type' => 'unit_count',
+                        'objects' => ['solar_satellite'],
+                        'target' => 1000,
+                        'scope' => 'any',
+                    ],
+                    'rewards' => [
+                        'metal' => 4800, // best-effort, not documented upstream
+                        'crystal' => 2400, // best-effort, not documented upstream
+                    ],
+                ],
+                'v_crawler_10' => [
+                    'title' => 't_directives.missions.v_crawler_10.title',
+                    'condition' => [
+                        'type' => 'unit_count',
+                        'objects' => ['crawler'],
+                        'target' => 10,
+                        'scope' => 'any',
+                    ],
+                    'rewards' => [
+                        'metal' => 400, // best-effort, not documented upstream
+                        'crystal' => 200, // best-effort, not documented upstream
+                    ],
+                ],
+                'v_crawler_100' => [
+                    'title' => 't_directives.missions.v_crawler_100.title',
+                    'condition' => [
+                        'type' => 'unit_count',
+                        'objects' => ['crawler'],
+                        'target' => 100,
+                        'scope' => 'any',
+                    ],
+                    'rewards' => [
+                        'metal' => 1600, // best-effort, not documented upstream
+                        'crystal' => 800, // best-effort, not documented upstream
+                    ],
+                ],
+                'v_crawler_1000' => [
+                    'title' => 't_directives.missions.v_crawler_1000.title',
+                    'condition' => [
+                        'type' => 'unit_count',
+                        'objects' => ['crawler'],
+                        'target' => 1000,
+                        'scope' => 'any',
+                    ],
+                    'rewards' => [
+                        'metal' => 4800, // best-effort, not documented upstream
+                        'crystal' => 2400, // best-effort, not documented upstream
+                    ],
+                ],
+            ],
+        ],
+        'directive_vi' => [
+            'tab' => 'VI',
+            'title' => 't_directives.chapters.directive_vi.title',
+            'chapter_rewards' => [
+                'metal' => 8000, // best-effort, not documented upstream
+                'crystal' => 4000, // best-effort, not documented upstream
+                'deuterium' => 2000, // best-effort, not documented upstream
+                'dark_matter' => 6000, // best-effort, not documented upstream
+            ],
+            'missions' => [
+                // The Directive VI chapter is entirely best-effort (NOT
+                // documented upstream): vanilla's Directive VI is the "Alien
+                // Life" chapter, which this fork skips (lifeforms unimplemented,
+                // upstream #228) and deliberately repurposes for a defense-themed
+                // chapter - a fork divergence to record. One unit_count mission
+                // per defense structure, all 10 from the defense screen (in
+                // screen order), each completed by holding 10/100/1000 of that
+                // structure on any planet. Titles are "Build N <name>" reusing
+                // the exact in-game defense structure names; completion is
+                // sticky once recorded. Rewards scale per tier (tier 100 pays 4x
+                // the tier-10 reward, tier 1000 pays 12x) and per structure
+                // value, mirroring Directive IV's escalation, so the tier-10
+                // rewards equal Directive IV's level-1 rewards. Replace the
+                // whole chapter once the vanilla quest data can be dumped from a
+                // live universe.
+                'vi_rocket_launcher_10' => [
+                    'title' => 't_directives.missions.vi_rocket_launcher_10.title',
+                    'condition' => [
+                        'type' => 'unit_count',
+                        'objects' => ['rocket_launcher'],
+                        'target' => 10,
+                        'scope' => 'any',
+                    ],
+                    'rewards' => [
+                        'metal' => 400, // best-effort, not documented upstream
+                        'crystal' => 200, // best-effort, not documented upstream
+                    ],
+                ],
+                'vi_rocket_launcher_100' => [
+                    'title' => 't_directives.missions.vi_rocket_launcher_100.title',
+                    'condition' => [
+                        'type' => 'unit_count',
+                        'objects' => ['rocket_launcher'],
+                        'target' => 100,
+                        'scope' => 'any',
+                    ],
+                    'rewards' => [
+                        'metal' => 1600, // best-effort, not documented upstream
+                        'crystal' => 800, // best-effort, not documented upstream
+                    ],
+                ],
+                'vi_rocket_launcher_1000' => [
+                    'title' => 't_directives.missions.vi_rocket_launcher_1000.title',
+                    'condition' => [
+                        'type' => 'unit_count',
+                        'objects' => ['rocket_launcher'],
+                        'target' => 1000,
+                        'scope' => 'any',
+                    ],
+                    'rewards' => [
+                        'metal' => 4800, // best-effort, not documented upstream
+                        'crystal' => 2400, // best-effort, not documented upstream
+                    ],
+                ],
+                'vi_light_laser_10' => [
+                    'title' => 't_directives.missions.vi_light_laser_10.title',
+                    'condition' => [
+                        'type' => 'unit_count',
+                        'objects' => ['light_laser'],
+                        'target' => 10,
+                        'scope' => 'any',
+                    ],
+                    'rewards' => [
+                        'metal' => 500, // best-effort, not documented upstream
+                        'crystal' => 250, // best-effort, not documented upstream
+                    ],
+                ],
+                'vi_light_laser_100' => [
+                    'title' => 't_directives.missions.vi_light_laser_100.title',
+                    'condition' => [
+                        'type' => 'unit_count',
+                        'objects' => ['light_laser'],
+                        'target' => 100,
+                        'scope' => 'any',
+                    ],
+                    'rewards' => [
+                        'metal' => 2000, // best-effort, not documented upstream
+                        'crystal' => 1000, // best-effort, not documented upstream
+                    ],
+                ],
+                'vi_light_laser_1000' => [
+                    'title' => 't_directives.missions.vi_light_laser_1000.title',
+                    'condition' => [
+                        'type' => 'unit_count',
+                        'objects' => ['light_laser'],
+                        'target' => 1000,
+                        'scope' => 'any',
+                    ],
+                    'rewards' => [
+                        'metal' => 6000, // best-effort, not documented upstream
+                        'crystal' => 3000, // best-effort, not documented upstream
+                    ],
+                ],
+                'vi_heavy_laser_10' => [
+                    'title' => 't_directives.missions.vi_heavy_laser_10.title',
+                    'condition' => [
+                        'type' => 'unit_count',
+                        'objects' => ['heavy_laser'],
+                        'target' => 10,
+                        'scope' => 'any',
+                    ],
+                    'rewards' => [
+                        'metal' => 800, // best-effort, not documented upstream
+                        'crystal' => 400, // best-effort, not documented upstream
+                    ],
+                ],
+                'vi_heavy_laser_100' => [
+                    'title' => 't_directives.missions.vi_heavy_laser_100.title',
+                    'condition' => [
+                        'type' => 'unit_count',
+                        'objects' => ['heavy_laser'],
+                        'target' => 100,
+                        'scope' => 'any',
+                    ],
+                    'rewards' => [
+                        'metal' => 3200, // best-effort, not documented upstream
+                        'crystal' => 1600, // best-effort, not documented upstream
+                    ],
+                ],
+                'vi_heavy_laser_1000' => [
+                    'title' => 't_directives.missions.vi_heavy_laser_1000.title',
+                    'condition' => [
+                        'type' => 'unit_count',
+                        'objects' => ['heavy_laser'],
+                        'target' => 1000,
+                        'scope' => 'any',
+                    ],
+                    'rewards' => [
+                        'metal' => 9600, // best-effort, not documented upstream
+                        'crystal' => 4800, // best-effort, not documented upstream
+                    ],
+                ],
+                'vi_gauss_cannon_10' => [
+                    'title' => 't_directives.missions.vi_gauss_cannon_10.title',
+                    'condition' => [
+                        'type' => 'unit_count',
+                        'objects' => ['gauss_cannon'],
+                        'target' => 10,
+                        'scope' => 'any',
+                    ],
+                    'rewards' => [
+                        'metal' => 1200, // best-effort, not documented upstream
+                        'crystal' => 600, // best-effort, not documented upstream
+                        'deuterium' => 300, // best-effort, not documented upstream
+                    ],
+                ],
+                'vi_gauss_cannon_100' => [
+                    'title' => 't_directives.missions.vi_gauss_cannon_100.title',
+                    'condition' => [
+                        'type' => 'unit_count',
+                        'objects' => ['gauss_cannon'],
+                        'target' => 100,
+                        'scope' => 'any',
+                    ],
+                    'rewards' => [
+                        'metal' => 4800, // best-effort, not documented upstream
+                        'crystal' => 2400, // best-effort, not documented upstream
+                        'deuterium' => 1200, // best-effort, not documented upstream
+                    ],
+                ],
+                'vi_gauss_cannon_1000' => [
+                    'title' => 't_directives.missions.vi_gauss_cannon_1000.title',
+                    'condition' => [
+                        'type' => 'unit_count',
+                        'objects' => ['gauss_cannon'],
+                        'target' => 1000,
+                        'scope' => 'any',
+                    ],
+                    'rewards' => [
+                        'metal' => 14400, // best-effort, not documented upstream
+                        'crystal' => 7200, // best-effort, not documented upstream
+                        'deuterium' => 3600, // best-effort, not documented upstream
+                    ],
+                ],
+                'vi_ion_cannon_10' => [
+                    'title' => 't_directives.missions.vi_ion_cannon_10.title',
+                    'condition' => [
+                        'type' => 'unit_count',
+                        'objects' => ['ion_cannon'],
+                        'target' => 10,
+                        'scope' => 'any',
+                    ],
+                    'rewards' => [
+                        'metal' => 1000, // best-effort, not documented upstream
+                        'crystal' => 500, // best-effort, not documented upstream
+                        'deuterium' => 250, // best-effort, not documented upstream
+                    ],
+                ],
+                'vi_ion_cannon_100' => [
+                    'title' => 't_directives.missions.vi_ion_cannon_100.title',
+                    'condition' => [
+                        'type' => 'unit_count',
+                        'objects' => ['ion_cannon'],
+                        'target' => 100,
+                        'scope' => 'any',
+                    ],
+                    'rewards' => [
+                        'metal' => 4000, // best-effort, not documented upstream
+                        'crystal' => 2000, // best-effort, not documented upstream
+                        'deuterium' => 1000, // best-effort, not documented upstream
+                    ],
+                ],
+                'vi_ion_cannon_1000' => [
+                    'title' => 't_directives.missions.vi_ion_cannon_1000.title',
+                    'condition' => [
+                        'type' => 'unit_count',
+                        'objects' => ['ion_cannon'],
+                        'target' => 1000,
+                        'scope' => 'any',
+                    ],
+                    'rewards' => [
+                        'metal' => 12000, // best-effort, not documented upstream
+                        'crystal' => 6000, // best-effort, not documented upstream
+                        'deuterium' => 3000, // best-effort, not documented upstream
+                    ],
+                ],
+                'vi_plasma_turret_10' => [
+                    'title' => 't_directives.missions.vi_plasma_turret_10.title',
+                    'condition' => [
+                        'type' => 'unit_count',
+                        'objects' => ['plasma_turret'],
+                        'target' => 10,
+                        'scope' => 'any',
+                    ],
+                    'rewards' => [
+                        'metal' => 1500, // best-effort, not documented upstream
+                        'crystal' => 800, // best-effort, not documented upstream
+                        'deuterium' => 400, // best-effort, not documented upstream
+                    ],
+                ],
+                'vi_plasma_turret_100' => [
+                    'title' => 't_directives.missions.vi_plasma_turret_100.title',
+                    'condition' => [
+                        'type' => 'unit_count',
+                        'objects' => ['plasma_turret'],
+                        'target' => 100,
+                        'scope' => 'any',
+                    ],
+                    'rewards' => [
+                        'metal' => 6000, // best-effort, not documented upstream
+                        'crystal' => 3200, // best-effort, not documented upstream
+                        'deuterium' => 1600, // best-effort, not documented upstream
+                    ],
+                ],
+                'vi_plasma_turret_1000' => [
+                    'title' => 't_directives.missions.vi_plasma_turret_1000.title',
+                    'condition' => [
+                        'type' => 'unit_count',
+                        'objects' => ['plasma_turret'],
+                        'target' => 1000,
+                        'scope' => 'any',
+                    ],
+                    'rewards' => [
+                        'metal' => 18000, // best-effort, not documented upstream
+                        'crystal' => 9600, // best-effort, not documented upstream
+                        'deuterium' => 4800, // best-effort, not documented upstream
+                    ],
+                ],
+                'vi_small_shield_dome_10' => [
+                    'title' => 't_directives.missions.vi_small_shield_dome_10.title',
+                    'condition' => [
+                        'type' => 'unit_count',
+                        'objects' => ['small_shield_dome'],
+                        'target' => 10,
+                        'scope' => 'any',
+                    ],
+                    'rewards' => [
+                        'metal' => 800, // best-effort, not documented upstream
+                        'crystal' => 800, // best-effort, not documented upstream
+                    ],
+                ],
+                'vi_small_shield_dome_100' => [
+                    'title' => 't_directives.missions.vi_small_shield_dome_100.title',
+                    'condition' => [
+                        'type' => 'unit_count',
+                        'objects' => ['small_shield_dome'],
+                        'target' => 100,
+                        'scope' => 'any',
+                    ],
+                    'rewards' => [
+                        'metal' => 3200, // best-effort, not documented upstream
+                        'crystal' => 3200, // best-effort, not documented upstream
+                    ],
+                ],
+                'vi_small_shield_dome_1000' => [
+                    'title' => 't_directives.missions.vi_small_shield_dome_1000.title',
+                    'condition' => [
+                        'type' => 'unit_count',
+                        'objects' => ['small_shield_dome'],
+                        'target' => 1000,
+                        'scope' => 'any',
+                    ],
+                    'rewards' => [
+                        'metal' => 9600, // best-effort, not documented upstream
+                        'crystal' => 9600, // best-effort, not documented upstream
+                    ],
+                ],
+                'vi_large_shield_dome_10' => [
+                    'title' => 't_directives.missions.vi_large_shield_dome_10.title',
+                    'condition' => [
+                        'type' => 'unit_count',
+                        'objects' => ['large_shield_dome'],
+                        'target' => 10,
+                        'scope' => 'any',
+                    ],
+                    'rewards' => [
+                        'metal' => 1500, // best-effort, not documented upstream
+                        'crystal' => 1500, // best-effort, not documented upstream
+                        'deuterium' => 500, // best-effort, not documented upstream
+                    ],
+                ],
+                'vi_large_shield_dome_100' => [
+                    'title' => 't_directives.missions.vi_large_shield_dome_100.title',
+                    'condition' => [
+                        'type' => 'unit_count',
+                        'objects' => ['large_shield_dome'],
+                        'target' => 100,
+                        'scope' => 'any',
+                    ],
+                    'rewards' => [
+                        'metal' => 6000, // best-effort, not documented upstream
+                        'crystal' => 6000, // best-effort, not documented upstream
+                        'deuterium' => 2000, // best-effort, not documented upstream
+                    ],
+                ],
+                'vi_large_shield_dome_1000' => [
+                    'title' => 't_directives.missions.vi_large_shield_dome_1000.title',
+                    'condition' => [
+                        'type' => 'unit_count',
+                        'objects' => ['large_shield_dome'],
+                        'target' => 1000,
+                        'scope' => 'any',
+                    ],
+                    'rewards' => [
+                        'metal' => 18000, // best-effort, not documented upstream
+                        'crystal' => 18000, // best-effort, not documented upstream
+                        'deuterium' => 6000, // best-effort, not documented upstream
+                    ],
+                ],
+                'vi_anti_ballistic_missile_10' => [
+                    'title' => 't_directives.missions.vi_anti_ballistic_missile_10.title',
+                    'condition' => [
+                        'type' => 'unit_count',
+                        'objects' => ['anti_ballistic_missile'],
+                        'target' => 10,
+                        'scope' => 'any',
+                    ],
+                    'rewards' => [
+                        'metal' => 2000, // best-effort, not documented upstream
+                        'crystal' => 800, // best-effort, not documented upstream
+                        'deuterium' => 400, // best-effort, not documented upstream
+                    ],
+                ],
+                'vi_anti_ballistic_missile_100' => [
+                    'title' => 't_directives.missions.vi_anti_ballistic_missile_100.title',
+                    'condition' => [
+                        'type' => 'unit_count',
+                        'objects' => ['anti_ballistic_missile'],
+                        'target' => 100,
+                        'scope' => 'any',
+                    ],
+                    'rewards' => [
+                        'metal' => 8000, // best-effort, not documented upstream
+                        'crystal' => 3200, // best-effort, not documented upstream
+                        'deuterium' => 1600, // best-effort, not documented upstream
+                    ],
+                ],
+                'vi_anti_ballistic_missile_1000' => [
+                    'title' => 't_directives.missions.vi_anti_ballistic_missile_1000.title',
+                    'condition' => [
+                        'type' => 'unit_count',
+                        'objects' => ['anti_ballistic_missile'],
+                        'target' => 1000,
+                        'scope' => 'any',
+                    ],
+                    'rewards' => [
+                        'metal' => 24000, // best-effort, not documented upstream
+                        'crystal' => 9600, // best-effort, not documented upstream
+                        'deuterium' => 4800, // best-effort, not documented upstream
+                    ],
+                ],
+                'vi_interplanetary_missile_10' => [
+                    'title' => 't_directives.missions.vi_interplanetary_missile_10.title',
+                    'condition' => [
+                        'type' => 'unit_count',
+                        'objects' => ['interplanetary_missile'],
+                        'target' => 10,
+                        'scope' => 'any',
+                    ],
+                    'rewards' => [
+                        'metal' => 2500, // best-effort, not documented upstream
+                        'crystal' => 1000, // best-effort, not documented upstream
+                        'deuterium' => 500, // best-effort, not documented upstream
+                    ],
+                ],
+                'vi_interplanetary_missile_100' => [
+                    'title' => 't_directives.missions.vi_interplanetary_missile_100.title',
+                    'condition' => [
+                        'type' => 'unit_count',
+                        'objects' => ['interplanetary_missile'],
+                        'target' => 100,
+                        'scope' => 'any',
+                    ],
+                    'rewards' => [
+                        'metal' => 10000, // best-effort, not documented upstream
+                        'crystal' => 4000, // best-effort, not documented upstream
+                        'deuterium' => 2000, // best-effort, not documented upstream
+                    ],
+                ],
+                'vi_interplanetary_missile_1000' => [
+                    'title' => 't_directives.missions.vi_interplanetary_missile_1000.title',
+                    'condition' => [
+                        'type' => 'unit_count',
+                        'objects' => ['interplanetary_missile'],
+                        'target' => 1000,
+                        'scope' => 'any',
+                    ],
+                    'rewards' => [
+                        'metal' => 30000, // best-effort, not documented upstream
+                        'crystal' => 12000, // best-effort, not documented upstream
+                        'deuterium' => 6000, // best-effort, not documented upstream
                     ],
                 ],
             ],

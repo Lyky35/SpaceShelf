@@ -356,9 +356,15 @@ class DirectiveService
                 /** @var array<int, string> $objects */
                 $objects = $condition['objects'];
                 foreach ($this->scopedPlanets($player, (string)($condition['scope'] ?? 'any')) as $planet) {
+                    // Machine names are unique across the ship and defense
+                    // categories, so summing both collections counts every
+                    // requested machine exactly once (Directive VI defense
+                    // missions count structures through this path).
                     $shipUnits = $planet->getShipUnits();
+                    $defenseUnits = $planet->getDefenseUnits();
                     foreach ($objects as $machineName) {
-                        $current += $shipUnits->getAmountByMachineName($machineName);
+                        $current += $shipUnits->getAmountByMachineName($machineName)
+                            + $defenseUnits->getAmountByMachineName($machineName);
                     }
                 }
                 break;

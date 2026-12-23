@@ -3,14 +3,18 @@
 namespace Tests\Feature;
 
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Lang;
 use Illuminate\Testing\TestResponse;
 use OGame\Factories\PlayerServiceFactory;
+use OGame\GameObjects\Models\DefenseObject;
+use OGame\GameObjects\Models\ShipObject;
 use OGame\Models\DirectiveActivityMarker;
 use OGame\Models\DirectiveProgress;
 use OGame\Models\User;
 use OGame\Services\AllianceService;
 use OGame\Services\BuddyService;
 use OGame\Services\DirectiveService;
+use OGame\Services\ObjectService;
 use OGame\Services\PlayerService;
 use Tests\IsolatedAccountTestCase;
 
@@ -111,7 +115,7 @@ class DirectivesTest extends IsolatedAccountTestCase
 
         // The meta mission completes the moment the overlay opens, so it is already
         // claimable in this very response.
-        $response->assertSee('data-state="completed"', false);
+        $response->assertSeeHtml('data-state="completed"');
 
         $dmBefore = $this->darkMatter();
 
@@ -164,12 +168,12 @@ class DirectivesTest extends IsolatedAccountTestCase
     public function testCompletedMissionStaysClaimableAfterConditionRegresses(): void
     {
         $this->planetSetObjectLevel('shipyard', 1);
-        $this->overlay('directive_ii')->assertSee('data-state="completed"', false);
+        $this->overlay('directive_ii')->assertSeeHtml('data-state="completed"');
 
         $this->planetSetObjectLevel('shipyard', 0);
 
         $overlay = $this->overlay('directive_ii');
-        $overlay->assertSee('data-state="completed"', false);
+        $overlay->assertSeeHtml('data-state="completed"');
         // Exactly one satisfied progress row (the shipyard mission), rendered
         // with the target reached instead of the regressed 0 / 1.
         $this->assertSame(1, substr_count((string) $overlay->getContent(), '1 / 1'));
@@ -242,7 +246,7 @@ class DirectivesTest extends IsolatedAccountTestCase
         $overlay = $this->overlay('directive_ii');
         $overlay->assertStatus(200);
         $overlay->assertSee('Shipyard');
-        $overlay->assertSee('data-state="completed"', false);
+        $overlay->assertSeeHtml('data-state="completed"');
 
         $metalBefore = (int) DB::table('planets')->where('id', $this->currentPlanetId)->value('metal');
         $crystalBefore = (int) DB::table('planets')->where('id', $this->currentPlanetId)->value('crystal');
@@ -270,7 +274,7 @@ class DirectivesTest extends IsolatedAccountTestCase
         $overlay = $this->overlay('directive_i');
         $overlay->assertStatus(200);
         $overlay->assertSee('Metal Mine');
-        $overlay->assertSee('data-state="completed"', false);
+        $overlay->assertSeeHtml('data-state="completed"');
 
         $metalBefore = (int) DB::table('planets')->where('id', $this->currentPlanetId)->value('metal');
 
@@ -323,7 +327,7 @@ class DirectivesTest extends IsolatedAccountTestCase
         $overlay = $this->overlay('directive_iii');
         $overlay->assertStatus(200);
         $overlay->assertSee('Computer Technology');
-        $overlay->assertSee('data-state="completed"', false);
+        $overlay->assertSeeHtml('data-state="completed"');
 
         $metalBefore = (int) DB::table('planets')->where('id', $this->currentPlanetId)->value('metal');
         $crystalBefore = (int) DB::table('planets')->where('id', $this->currentPlanetId)->value('crystal');
@@ -374,8 +378,8 @@ class DirectivesTest extends IsolatedAccountTestCase
     /**
      * Directive IV is the defense-structures chapter: each building_level
      * mission tracks its own structure and only that structure completes it;
-     * the chapter bonus unlocks exactly once all nine missions have been
-     * claimed.
+     * the chapter bonus unlocks exactly once all ten missions (including the
+     * Interplanetary Missiles mission added 2026-12-23) have been claimed.
      */
     public function testDirectiveIVDefenseChapter(): void
     {
@@ -392,7 +396,7 @@ class DirectivesTest extends IsolatedAccountTestCase
         $overlay->assertStatus(200);
         $overlay->assertSee('Rocket Launcher');
         $overlay->assertSee('Large Shield Dome');
-        $overlay->assertSee('data-state="completed"', false);
+        $overlay->assertSeeHtml('data-state="completed"');
 
         $metalBefore = (int) DB::table('planets')->where('id', $this->currentPlanetId)->value('metal');
         $crystalBefore = (int) DB::table('planets')->where('id', $this->currentPlanetId)->value('crystal');
@@ -418,7 +422,7 @@ class DirectivesTest extends IsolatedAccountTestCase
 
         $first = $this->claimAll('directive_iv');
         $first->assertStatus(200);
-        $first->assertJson(['success' => true, 'granted' => 8]);
+        $first->assertJson(['success' => true, 'granted' => 9]);
 
         $second = $this->claimAll('directive_iv');
         $second->assertStatus(200);
@@ -431,13 +435,222 @@ class DirectivesTest extends IsolatedAccountTestCase
             'status' => 'claimed',
         ]);
 
-        // Remaining 8 missions: 9,300 metal / 5,650 crystal / 1,850 deuterium,
+        // Remaining 9 missions: 11,800 metal / 6,650 crystal / 2,350 deuterium
+        // (including the Interplanetary Missiles mission added 2026-12-23),
         // plus the best-effort chapter bonus of 4,500 metal / 2,250 crystal /
         // 1,125 deuterium / 4,000 Dark Matter.
-        $this->assertSame(9300 + 4500, (int) DB::table('planets')->where('id', $this->currentPlanetId)->value('metal') - $metalBefore);
-        $this->assertSame(5650 + 2250, (int) DB::table('planets')->where('id', $this->currentPlanetId)->value('crystal') - $crystalBefore);
-        $this->assertSame(1850 + 1125, (int) DB::table('planets')->where('id', $this->currentPlanetId)->value('deuterium') - $deuteriumBefore);
+        $this->assertSame(11800 + 4500, (int) DB::table('planets')->where('id', $this->currentPlanetId)->value('metal') - $metalBefore);
+        $this->assertSame(6650 + 2250, (int) DB::table('planets')->where('id', $this->currentPlanetId)->value('crystal') - $crystalBefore);
+        $this->assertSame(2350 + 1125, (int) DB::table('planets')->where('id', $this->currentPlanetId)->value('deuterium') - $deuteriumBefore);
         $this->assertSame($dmBefore + 4000, $this->darkMatter());
+    }
+
+    /**
+     * The unit_count condition counts defense structures as well as ships
+     * (engine extension for the Directive VI defense chapter). Machine names
+     * are unique across the ship and defense categories, so a mixed list
+     * counts every requested machine exactly once.
+     */
+    public function testUnitCountConditionCountsDefenseStructures(): void
+    {
+        $service = $this->directiveService();
+        $player = $this->player();
+
+        // Before the Directive VI extension unit_count only summed ship units,
+        // so this asserted [0, 10] for a defense structure.
+        $this->assertSame([0, 10], $service->conditionProgress([
+            'type' => 'unit_count', 'objects' => ['rocket_launcher'], 'target' => 10, 'scope' => 'any',
+        ], $player));
+
+        $this->planetAddUnit('rocket_launcher', 9);
+        $this->assertSame([9, 10], $service->conditionProgress([
+            'type' => 'unit_count', 'objects' => ['rocket_launcher'], 'target' => 10, 'scope' => 'any',
+        ], $player));
+
+        $this->planetAddUnit('rocket_launcher', 1);
+        $this->assertSame([10, 10], $service->conditionProgress([
+            'type' => 'unit_count', 'objects' => ['rocket_launcher'], 'target' => 10, 'scope' => 'any',
+        ], $player));
+
+        // The missile-silo structures are defense objects too.
+        $this->planetAddUnit('interplanetary_missile', 5);
+        $this->planetAddUnit('anti_ballistic_missile', 3);
+        $this->assertSame([5, 10], $service->conditionProgress([
+            'type' => 'unit_count', 'objects' => ['interplanetary_missile'], 'target' => 10, 'scope' => 'any',
+        ], $player));
+        $this->assertSame([3, 10], $service->conditionProgress([
+            'type' => 'unit_count', 'objects' => ['anti_ballistic_missile'], 'target' => 10, 'scope' => 'any',
+        ], $player));
+
+        // A mixed list sums ships AND defenses.
+        $this->planetAddUnit('small_cargo', 2);
+        $this->planetAddUnit('heavy_laser', 4);
+        $this->assertSame([6, 10], $service->conditionProgress([
+            'type' => 'unit_count',
+            'objects' => ['small_cargo', 'heavy_laser'],
+            'target' => 10,
+            'scope' => 'any',
+        ], $player));
+    }
+
+    /**
+     * Directive V is the fleet chapter: all 17 shipyard ships (the 10 military
+     * and 7 civilian tab ships) carry 10/100/1000 unit_count missions; only the
+     * tracked ship's own units complete it and the reward lands on the active
+     * planet.
+     */
+    public function testDirectiveVFleetChapter(): void
+    {
+        // Catalog integrity: every ship is covered at every tier and every
+        // title resolves.
+        /** @var array<string, mixed> $chapter */
+        $chapter = config('directives.chapters.directive_v');
+        $this->assertSame('V', $chapter['tab']);
+        $this->assertTrue(Lang::has((string) $chapter['title']));
+
+        /** @var array<string, array<string, mixed>> $missions */
+        $missions = $chapter['missions'];
+        $this->assertCount(51, $missions);
+
+        $ships = array_map(
+            static fn (ShipObject $object): string => $object->machine_name,
+            ObjectService::getShipObjects()
+        );
+        $this->assertCount(17, $ships);
+
+        $covered = [];
+        foreach ($missions as $missionId => $mission) {
+            /** @var array<string, mixed> $condition */
+            $condition = $mission['condition'];
+            $this->assertSame('unit_count', $condition['type']);
+            $this->assertSame('any', $condition['scope']);
+            /** @var array<int, string> $objects */
+            $objects = $condition['objects'];
+            $this->assertCount(1, $objects);
+            $this->assertContains($objects[0], $ships, $missionId . ' tracks an unknown ship');
+            $this->assertContains((int) $condition['target'], [10, 100, 1000], $missionId . ' has an unknown tier');
+            $covered[$objects[0] . ':' . (int) $condition['target']] = true;
+            $this->assertTrue(Lang::has((string) $mission['title']), $missionId . ' title key is missing');
+        }
+        foreach ($ships as $machine) {
+            foreach ([10, 100, 1000] as $tier) {
+                $this->assertTrue(
+                    isset($covered[$machine . ':' . $tier]),
+                    $machine . ' is missing the ' . $tier . ' tier'
+                );
+            }
+        }
+
+        // Nine light fighters are one short of the tier-10 target.
+        $this->planetAddUnit('light_fighter', 9);
+        $this->overlay('directive_v');
+        $this->claim('directive_v', 'v_light_fighter_10')->assertStatus(400);
+        $this->claim('directive_v', '')->assertStatus(400);
+
+        // A different ship type does not complete the light fighter mission.
+        $this->planetAddUnit('heavy_fighter', 10);
+        $this->overlay('directive_v');
+        $this->claim('directive_v', 'v_light_fighter_10')->assertStatus(400);
+        $heavy = $this->claim('directive_v', 'v_heavy_fighter_10');
+        $heavy->assertStatus(200);
+        $heavy->assertJson(['success' => true]);
+
+        // The tenth light fighter completes its own mission; the reward lands
+        // on the active planet.
+        $this->planetAddUnit('light_fighter', 1);
+        $overlay = $this->overlay('directive_v');
+        $overlay->assertStatus(200);
+        $overlay->assertSee('Build 10 Light Fighters');
+        $overlay->assertSeeHtml('data-state="completed"');
+
+        $metalBefore = (int) DB::table('planets')->where('id', $this->currentPlanetId)->value('metal');
+        $crystalBefore = (int) DB::table('planets')->where('id', $this->currentPlanetId)->value('crystal');
+
+        $claim = $this->claim('directive_v', 'v_light_fighter_10');
+        $claim->assertStatus(200);
+        $claim->assertJson(['success' => true]);
+        $this->assertSame(600, (int) DB::table('planets')->where('id', $this->currentPlanetId)->value('metal') - $metalBefore);
+        $this->assertSame(300, (int) DB::table('planets')->where('id', $this->currentPlanetId)->value('crystal') - $crystalBefore);
+    }
+
+    /**
+     * Directive VI is the defense chapter: all 10 defense-screen structures
+     * carry 10/100/1000 unit_count missions (the engine extension counts
+     * defense structures); only the tracked structure completes it and the
+     * reward lands on the active planet.
+     */
+    public function testDirectiveVIDefenseChapter(): void
+    {
+        // Catalog integrity: every structure is covered at every tier and every
+        // title resolves.
+        /** @var array<string, mixed> $chapter */
+        $chapter = config('directives.chapters.directive_vi');
+        $this->assertSame('VI', $chapter['tab']);
+        $this->assertTrue(Lang::has((string) $chapter['title']));
+
+        /** @var array<string, array<string, mixed>> $missions */
+        $missions = $chapter['missions'];
+        $this->assertCount(30, $missions);
+
+        $structures = array_map(
+            static fn (DefenseObject $object): string => $object->machine_name,
+            ObjectService::getDefenseObjects()
+        );
+        $this->assertCount(10, $structures);
+
+        $covered = [];
+        foreach ($missions as $missionId => $mission) {
+            /** @var array<string, mixed> $condition */
+            $condition = $mission['condition'];
+            $this->assertSame('unit_count', $condition['type']);
+            $this->assertSame('any', $condition['scope']);
+            /** @var array<int, string> $objects */
+            $objects = $condition['objects'];
+            $this->assertCount(1, $objects);
+            $this->assertContains($objects[0], $structures, $missionId . ' tracks an unknown structure');
+            $this->assertContains((int) $condition['target'], [10, 100, 1000], $missionId . ' has an unknown tier');
+            $covered[$objects[0] . ':' . (int) $condition['target']] = true;
+            $this->assertTrue(Lang::has((string) $mission['title']), $missionId . ' title key is missing');
+        }
+        foreach ($structures as $machine) {
+            foreach ([10, 100, 1000] as $tier) {
+                $this->assertTrue(
+                    isset($covered[$machine . ':' . $tier]),
+                    $machine . ' is missing the ' . $tier . ' tier'
+                );
+            }
+        }
+
+        // Nine rocket launchers are one short of the tier-10 target.
+        $this->planetAddUnit('rocket_launcher', 9);
+        $this->overlay('directive_vi');
+        $this->claim('directive_vi', 'vi_rocket_launcher_10')->assertStatus(400);
+        $this->claim('directive_vi', '')->assertStatus(400);
+
+        // The tenth rocket launcher completes the mission; the reward lands on
+        // the active planet.
+        $this->planetAddUnit('rocket_launcher', 1);
+        $overlay = $this->overlay('directive_vi');
+        $overlay->assertStatus(200);
+        $overlay->assertSee('Build 10 Rocket Launchers');
+        $overlay->assertSeeHtml('data-state="completed"');
+
+        $metalBefore = (int) DB::table('planets')->where('id', $this->currentPlanetId)->value('metal');
+        $crystalBefore = (int) DB::table('planets')->where('id', $this->currentPlanetId)->value('crystal');
+
+        $claim = $this->claim('directive_vi', 'vi_rocket_launcher_10');
+        $claim->assertStatus(200);
+        $claim->assertJson(['success' => true]);
+        $this->assertSame(400, (int) DB::table('planets')->where('id', $this->currentPlanetId)->value('metal') - $metalBefore);
+        $this->assertSame(200, (int) DB::table('planets')->where('id', $this->currentPlanetId)->value('crystal') - $crystalBefore);
+
+        // Interplanetary missiles - the structure Directive IV used to miss and
+        // that Directive VI tracks as a unit count - complete their own mission.
+        $this->planetAddUnit('interplanetary_missile', 10);
+        $this->overlay('directive_vi');
+        $ipm = $this->claim('directive_vi', 'vi_interplanetary_missile_10');
+        $ipm->assertStatus(200);
+        $ipm->assertJson(['success' => true]);
     }
 
     /**
@@ -456,7 +669,7 @@ class DirectivesTest extends IsolatedAccountTestCase
 
         $overlay = $this->overlay('directive_ii');
         $overlay->assertSee('Send a buddy request');
-        $overlay->assertSee('data-state="completed"', false);
+        $overlay->assertSeeHtml('data-state="completed"');
 
         $dmBefore = $this->darkMatter();
         $claim = $this->claim('directive_ii', 'ii_buddy_request');
@@ -562,12 +775,12 @@ class DirectivesTest extends IsolatedAccountTestCase
         $overview = $this->get('/overview');
         $overview->assertStatus(200);
         $overview->assertSee('Welcome Cadet!');
-        $overview->assertDontSee('ipiHintCollect', false);
+        $overview->assertDontSeeHtml('ipiHintCollect');
 
         $this->overlay();
 
         $overview = $this->get('/overview');
-        $overview->assertSee('ipiHintCollect', false);
+        $overview->assertSeeHtml('ipiHintCollect');
         // With the welcome mission done (but unclaimed), the next mission in
         // Directive I is shown.
         $overview->assertSee('Metal Mine');
@@ -575,7 +788,7 @@ class DirectivesTest extends IsolatedAccountTestCase
         $this->claim('directive_i', 'i_welcome_cadet')->assertStatus(200);
 
         $overview = $this->get('/overview');
-        $overview->assertDontSee('ipiHintCollect', false);
+        $overview->assertDontSeeHtml('ipiHintCollect');
     }
 
     /**

@@ -42,16 +42,19 @@ Remaining officer bonus items from the recruitment tooltips:
 - [ ] Commander: Interface perks (+40 favorites, shortcuts, transport scanner,
       advertisement-free) — no corresponding server-side features
 
-### 2. Directives (quest system) — engine + Directives I–IV live (upstream #843)
+### 2. Directives (quest system) — engine + Directives I–VI live (upstream #843)
 
 **Status: P1 + P2 implemented (2026-11-19); P0 content now covers Directives
-I–IV (2026-11-20; IV added 2026-11-23). The quest engine and the full overlay
-UI are live;
+I–VI (2026-11-20; IV added 2026-11-23; V + VI added 2026-12-23). The quest
+engine and the full overlay UI are live;
 Directive I missions ship screenshot-verified text, Directive II mission
 titles and chapter bonus are verified, Directive III is best-effort with its
 titles reusing the exact in-game research names, Directive IV is a
 best-effort defense-structures chapter (fork stand-in for the confirmed
-vanilla chapter "Deep Space"); chapters V/VII stay
+vanilla chapter "Deep Space"), Directive V is a best-effort fleet chapter
+(10/100/1000 of every shipyard ship) and Directive VI is a best-effort
+defense chapter (10/100/1000 of every defense structure, repurposing
+vanilla's "Alien Life" slot); chapter VII stays
 pending a vanilla dump. Full spec and phase table in
 `docs/DIRECTIVES-PLAN.md`.**
 
@@ -62,8 +65,9 @@ Implemented:
   verbatim) and **Directive II – The First Ship** (10 mission titles +
   chapter bonus 1,500/750/250 + 2,000 DM verified). Directive II per-mission
   rewards are best-effort, marked `// best-effort, not documented upstream`
-  in the config. Directive VI – Alien Life stays skipped (lifeforms
-  unimplemented, #228). New chapters drop into the config as tabs.
+  in the config. Vanilla Directive VI – Alien Life stays skipped (lifeforms
+  unimplemented, #228) and its slot is repurposed by the fork for a defense
+  chapter; new chapters drop into the config as tabs.
   Directive I gained 9 best-effort resource-collection missions (one per
   mine/storage/solar/fusion/satellite build), themed on "A Sound Economy"
   (2026-11-20); **Directive III – The Pursuit of Knowledge** adds 14
@@ -74,7 +78,17 @@ Implemented:
   missions (one per defense structure at level 1, in defense-screen order;
   titles are the exact in-game defense structure names) as the fork's
   defense-themed stand-in for the confirmed vanilla chapter "Deep Space"
-  (2026-11-23).
+  (2026-11-23); Directive IV gained the missing Interplanetary Missiles
+  mission on 2026-12-23 (all 10 defense structures now covered, matching the
+  defense screen).
+  **Directive V – A Strong Fleet** adds 51 best-effort `unit_count`
+  missions (10/100/1000 held of every one of the 17 shipyard ships, in
+  screen order; titles are "Build N <name>" with the exact in-game ship
+  names) and **Directive VI – A World Fortified** adds 30 best-effort
+  `unit_count` missions (10/100/1000 held of every one of the 10 defense
+  structures, in screen order), repurposing vanilla's Alien Life slot for
+  defense — a fork divergence; the `unit_count` condition now sums ship AND
+  defense units to support it (2026-12-23).
 - `directive_progress` + `directive_activity_markers` migrations,
   `DirectiveProgressStatus` enum, `DirectiveService` condition engine
   (`activity` / `alliance` / `building_level` / `research_level` /
@@ -93,13 +107,15 @@ Implemented:
 - Activity hooks: overlay open (`directives_opened`), planet rename
   (`PlanetAbandonController::rename`), buddy request
   (`BuddyService::sendRequest`).
-- Tests: `tests/Feature/DirectivesTest.php` (12 tests).
+- Tests: `tests/Feature/DirectivesTest.php` (16 tests).
 
 Remaining:
 
-- [ ] P0 follow-up: chapters IV, V, VII (plus Directive I chapter
+- [ ] P0 follow-up: the vanilla text of chapters V, VI and VII (the fork's
+      V/VI are best-effort stand-ins and vanilla VI is the "Alien Life"
+      chapter repurposed here for defense), plus the Directive I chapter
       bonus, Directive II per-mission sub-steps/rewards, and the
-      un-verified "Collect"/claim-feedback strings) — needs a live vanilla
+      un-verified "Collect"/claim-feedback strings — needs a live vanilla
       `ipioverview` dump; the engine is content-agnostic, so it is config
       + translation work only.
 - [ ] P3 (optional): newbie `data-ipi-hint` highlights — depends on the
