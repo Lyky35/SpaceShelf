@@ -1,3 +1,125 @@
+0.17.9
+======
+December 22, 2026
+
+Features
+--------
+* Expedition combat is a real fight (fork-original, best-effort, NOT
+  documented upstream): expeditions now roll a 30% encounter gate
+  instead of burying pirates and aliens inside the outcome weights,
+  and an encounter splits 50/50 between the two enemy types — 15%
+  pirates, 15% aliens. The Discoverer halving is gone and every class
+  rolls the full gate. NPC fleets are pure war fleets: the budget is
+  spent entirely on attack ships drawn from the vanilla type and tier
+  pools (pirates light fighter, heavy fighter, cruiser and battle;
+  aliens add the battle cruiser and the tier-3 hulls), sized in three
+  bands — 80% of encounters generate a fleet worth 90-110% of the one
+  sent, 10% a smaller one at 50-80%, 10% a larger one at 125-200% —
+  and never empty. Battle rewards: beating aliens grants a random
+  Gold-tier shop item as a war trophy; beating pirates captures 10-50%
+  of their fleet per ship type plus a random resource find up to the
+  surviving fleet's free cargo capacity; a beaten fleet with survivors
+  salvages a Bronze-tier item; a total loss grants nothing.
+* The expedition items outcome is alive (fork-original, best-effort,
+  NOT documented upstream): it carried weight 0 and was missing from
+  both the weight list and the outcome mapping, so no configuration
+  could ever roll it and the Discoverer perk ("they can find items
+  out on expeditions") could never fire. Each find now grants one
+  shop catalog item rolled with the auction's 70/25/5
+  bronze/silver/gold split, logged under a new 'loot' movement kind,
+  and the expedition message names the item. The peaceful pool was
+  rebalanced so every weight reads directly as its final
+  per-expedition percentage — dark matter 21.59%, nothing 16.50%,
+  items 10.36%, delay 6.60%, resources 6%, ships 6%, speed-up 2.42%,
+  merchant 0.35%, black hole 0.18% — summing to 70, the peaceful
+  share of the 30% gate.
+* The Best Picture Of The Universe contest (fork-original,
+  best-effort, NOT documented upstream): the super-nova photo, the
+  rarest shout in the game, now also records an entry in a contest
+  table, and a daily 00:05 draw picks one photographer at random,
+  grants them a random catalog item with the auction's tier split
+  under a new 'contest' movement kind, and announces the winner and
+  the prize in the public chat. The photo shout itself was dialed
+  down — the nothing weight falls from 22.004 to 16.503, about 1.47%
+  down to 1.10% per expedition — and the freed points more than
+  double the item finds, from 4.857 to 10.358.
+* Passive Dark Matter production (fork-original, best-effort, NOT
+  documented upstream): every player regenerates 100 DM per hour. The
+  regeneration command grants one amount per elapsed period with
+  catch-up for missed periods and advances the timestamp by whole
+  periods, so the faucet stays aligned instead of drifting low and
+  dropping grants after scheduler downtime. The admin settings
+  overlay shows sub-daily periods in hours instead of '0 days'.
+* The unit production queue is capped at five items, like the building
+  queue (fork-original, best-effort, NOT documented upstream): ship
+  orders used to stack indefinitely — collector economies ran
+  20+-order backlogs, about a day of shipyard time, while nothing
+  else could be queued. A sixth order is now rejected with the same
+  message the building queue uses.
+
+Bots
+----
+* Military ambition scales with the general score (fork-original,
+  best-effort, NOT documented upstream): the combat defense bar and
+  the standing fleet target multiply by one plus the general score
+  over 100k, so the stronger a bot gets the more defenses and fleets
+  it aims for — and since every build feeds the score, the yard never
+  truly finishes. The profile biases rise with it: the collector
+  doubles from 0.9 to 1.8 (the bunker identity), the general rises
+  from 0.25 to 0.5 and the discoverer from 0.4 to 0.8. A migration
+  resyncs the live personalities — live generals were created at the
+  old 0.0 base, where doubling would have stayed zero. The flat floor
+  still gates the dome and ABM depth layer, and the moon garrison
+  rides half the scaled bar.
+* The defense ladder funds partial batches: a strong tier the purse
+  only partly affords still wins over dropping to a cheaper one — the
+  wallet orders the strongest tier's full batch when it stretches that
+  far, and otherwise a partial order of however many units it does
+  afford. Only unmet research and shipyard gates, or a purse that
+  cannot fund even one unit, fall through to the next cheaper tier.
+* Salvage-first raiding: general-class bots hold their raids — attack
+  fleets and the missile volley after a lost sim alike — until they
+  own at least one recycler resting across their planets and moons,
+  because a raid without recyclers turns every kill into a debris
+  field nobody harvests. The resting recycler then rides the strike
+  fleet as escort, so the battlefield is looted the hour the fight
+  ends; the standing salvage corps builds the first hull
+  independently, so the unlock path never deadlocks.
+* Production discipline across the board: spy probes hit a hard stock
+  cap (bots.war.spy.probe_hard_cap, default 25, counting stock,
+  pending orders and probes in flight alike); crawler builds roll a
+  0.35 dice (bots.harvest.crawler_build_chance) and need 100 positive
+  power headroom (bots.harvest.crawler_min_energy), with pending
+  orders counting toward the usable cap; and bots keep a single
+  research in the queue while hyperspace drive and graviton join the
+  priority list and caps — both gate the battlestar-class and
+  deathstar hulls, yet the whole population had sat at level 0 on
+  them forever.
+* Recycling got wave-sized: emergency replacement batches ride the
+  field size (a one-hold wreck orders one hull, not a flat three);
+  the per-visit mission cap rises to 5 with a fleet-slot check up
+  front; waves already in the air over the bot's own yard are no
+  longer duplicated; and the rumor mill (bots.recycle.peek_chance,
+  default 0.2) lets a visit occasionally hear where the galaxy's
+  wreckage is richest and add the biggest live debris field in range
+  as a job.
+* Bots strip confirmed-empty AFK farms with cargo ships only: when
+  the latest deep espionage report shows both ships and defenses at
+  zero, the war fleet stays home and the transport bank flies the
+  loot run alone. Shallow intel never qualifies, and targets with
+  reported defenses, active accounts or no cargo bank fall through to
+  the standard strike-fleet path unchanged.
+
+Bug Fixes
+---------
+* Shield domes stay one-per-planet: the cap counted delivered stock
+  only, so two domes of one type could be ordered back-to-back while
+  the first was still in the shipyard — two live collector worlds
+  carried duplicate small domes from exactly that race. Queued orders
+  now count toward the cap (the way the missile silo already counts
+  queued IPM and ABM), and the bot depth policy never orders a second
+  dome of a kind it already holds.
+
 0.17.8
 ======
 December 18, 2026
