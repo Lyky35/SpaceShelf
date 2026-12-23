@@ -67381,6 +67381,15 @@ function renderAlliance(galaxyContentObject, systemData) {
 }
 
 function renderActions(galaxyContentObject, systemData) {
+  // SpaceShelf: destroyed-planet rows carry a minimal "Deep space" player
+  // object without the player.actions structure getActions() destructures;
+  // render an empty action column instead of crashing (upstream
+  // lanedirt/OGameX crashes here, breaking the whole system render).
+  if (!galaxyContentObject.player || !galaxyContentObject.player.actions) {
+    $("#galaxyRow" + galaxyContentObject.position + " .cellAction").html("");
+    return;
+  }
+
   if (systemData.playerId !== galaxyContentObject.player.playerId) {
     $("#galaxyRow" + galaxyContentObject.position + " .cellAction").html(`${getActions(galaxyContentObject, systemData)}`);
   } else {
@@ -67502,7 +67511,10 @@ function getPlayerSelectedLanguage(player) {
 }
 
 function getActivityStar(data) {
-  if (data.showActivity === false) {
+  // SpaceShelf: destroyed planets and moons carry activity = null in the
+  // galaxy payload; guard before reading the activity flags (upstream
+  // lanedirt/OGameX crashes here, breaking the whole system render).
+  if (!data || data.showActivity === false) {
     return "";
   }
 
@@ -68275,6 +68287,13 @@ function getAllianceSelectedLanguage(player) {
 }
 
 function getActivityElement(activityObject) {
+  // SpaceShelf: destroyed planets and moons carry activity = null; the
+  // tooltip link list must not destructure null (upstream
+  // lanedirt/OGameX crashes here, breaking the whole system render).
+  if (!activityObject) {
+    return "";
+  }
+
   let {
     idleTime,
     showActivity
