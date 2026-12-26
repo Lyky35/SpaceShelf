@@ -23,6 +23,7 @@ use OGame\Models\Planet\Coordinate;
 use OGame\Models\Resources;
 use OGame\Services\CharacterClassService;
 use OGame\Services\ChatService;
+use OGame\Services\CombatIntelService;
 use OGame\Services\CombatStatsService;
 use OGame\Services\DebrisFieldService;
 use OGame\Services\DiplomacyService;
@@ -542,6 +543,12 @@ class AttackMission extends GameMission
             // Send to defender.
             $this->messageService->sendBattleReportMessageToPlayer($defenderPlayer, $reportId);
         }
+
+        // Combat-derived intel (fork-original, best-effort, NOT documented
+        // upstream): every participant reads the force it faced in the battle
+        // report; bots fold that into their own espionage history so the next
+        // decision fights an honest picture instead of attacking blind.
+        resolve(CombatIntelService::class)->learnFromBattle($reportId);
 
         // Fork-original diplomacy: the victim may declare war on the attacker
         // after the battle resolves (best-effort design, NOT upstream).

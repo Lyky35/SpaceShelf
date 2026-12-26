@@ -1551,11 +1551,14 @@ final class WarPolicy
      * react to defense the instant it was built — humans only know what
      * they spied). Report counts are misread by a factor that grows with
      * the intel's age up to the configured drift band, which is where a
-     * bot walks into a fight its intel "should" have warned about. When
-     * our best report never revealed ships/defense, fall back to the
-     * crude eyeball a human uses when attacking on feel: assume no
-     * parked fleet and estimate the battery from the target's general
-     * score.
+     * bot walks into a fight its intel "should" have warned about. A field
+     * the report revealed is used exactly as shown; a field it never
+     * revealed is filled the way a human fills the gap on an attack by
+     * feel — a fleet the report never showed is assumed absent, and
+     * batteries the report never showed are estimated from the target's
+     * general score. (Combat-derived intel folds what a battle showed into
+     * failed reports, so a bot that fought here usually flies on real
+     * numbers instead of this fallback.)
      */
     private function intelDefenderFleet(PlanetService $targetPlanet, EspionageReport $intel, int $now): DefenderFleet
     {
@@ -1571,29 +1574,19 @@ final class WarPolicy
         }
 
         $units = new UnitCollection();
-        $ships = $intel->ships;
-        $defense = $intel->defense;
 
-        if (is_array($ships) && is_array($defense)) {
-            foreach (array_merge($ships, $defense) as $machineName => $amount) {
-                $machineName = (string) $machineName;
+        // Fleet: exactly what the report showed. A fleet the report never
+        // revealed is assumed absent — a human would not invent one either.
+        foreach (is_array($intel->ships) ? $intel->ships : [] as $machineName => $amount) {
+            $this->addReportedUnit($units, (string) $machineName, (int) $amount, $ageRatio, $drift);
+        }
 
-                // Missiles never join a fleet battle — same rule the
-                // engine applies when the defender actually fights.
-                if ($machineName === 'interplanetary_missile' || $machineName === 'anti_ballistic_missile') {
-                    continue;
-                }
-
-                $misread = (int) round((int) $amount * (1 + $ageRatio * $drift * (mt_rand(-60, 120) / 100)));
-                if ($misread <= 0) {
-                    continue;
-                }
-
-                try {
-                    $units->addUnit(ObjectService::getUnitObjectByMachineName($machineName), $misread);
-                } catch (Throwable) {
-                    // Unknown or renamed machine in an old report: ignore.
-                }
+        // Batteries: exactly what the report showed, or — when it never
+        // revealed them — the crude eyeball of an attack on feel: the
+        // target's general score scaled by the configured factor and dice.
+        if (is_array($intel->defense)) {
+            foreach ($intel->defense as $machineName => $amount) {
+                $this->addReportedUnit($units, (string) $machineName, (int) $amount, $ageRatio, $drift);
             }
         } else {
             $score = (int) Highscore::where('player_id', $defenderPlayer->getId())->value('general');
@@ -1618,6 +1611,30 @@ final class WarPolicy
         $defenderFleet->fleetMission = null;
 
         return $defenderFleet;
+    }
+
+    /**
+     * Add one machine the report named to the simulated defender fleet,
+     * misread by the age-scaled drift band. Missiles never join a fleet
+     * battle — the same rule the engine applies when the defender actually
+     * fights. An unknown or renamed machine in an old report is ignored.
+     */
+    private function addReportedUnit(UnitCollection $units, string $machineName, int $amount, float $ageRatio, float $drift): void
+    {
+        if ($machineName === 'interplanetary_missile' || $machineName === 'anti_ballistic_missile') {
+            return;
+        }
+
+        $misread = (int) round($amount * (1 + $ageRatio * $drift * (mt_rand(-60, 120) / 100)));
+        if ($misread <= 0) {
+            return;
+        }
+
+        try {
+            $units->addUnit(ObjectService::getUnitObjectByMachineName($machineName), $misread);
+        } catch (Throwable) {
+            // Unknown or renamed machine in an old report: ignore.
+        }
     }
 
     /**
