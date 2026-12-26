@@ -198,7 +198,7 @@ class BotAllianceService
             ->map(fn (int|string $id): int => (int) $id)
             ->all();
 
-        if (count($memberIds) >= (int) config('bots.alliance.max_members', 16)) {
+        if (count($memberIds) >= (int) config('bots.alliance.max_members', 24)) {
             return 0;
         }
 
@@ -443,7 +443,7 @@ class BotAllianceService
             ->map(fn (int|string $id): int => (int) $id)
             ->all();
 
-        if (count($memberIds) >= (int) config('bots.alliance.max_members', 16)) {
+        if (count($memberIds) >= (int) config('bots.alliance.max_members', 24)) {
             return 0;
         }
 

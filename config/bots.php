@@ -698,10 +698,10 @@ return [
         // gets founded — stops two freshly spawned midgets from teaming up.
         'min_found_score' => 5000,
 
-        // Hard ceiling on alliance membership for bot-founded alliances
-        // (vanilla alliance size); enforced on applications, invitation
-        // acceptance, and the invite pass.
-        'max_members' => 16,
+        // Hard ceiling on alliance membership for bot-founded alliances;
+        // enforced on applications, invitation acceptance, and the invite
+        // pass.
+        'max_members' => 24,
 
         // Maximum pending invitations a bot alliance keeps out at any time.
         'max_invites' => 12,

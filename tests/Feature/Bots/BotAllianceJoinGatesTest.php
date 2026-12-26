@@ -112,7 +112,10 @@ class BotAllianceJoinGatesTest extends IsolatedAccountTestCase
         $founder = $this->createBot();
         $alliance = $this->makeBotAlliance($founder);
 
-        for ($i = 0; $i < 15; $i++) {
+        // Fill every slot beside the founder's, so the alliance sits exactly
+        // at whatever the configured ceiling is — no hardcoded member count.
+        $slots = max(0, (int) config('bots.alliance.max_members', 24) - 1);
+        for ($i = 0; $i < $slots; $i++) {
             AllianceMember::create([
                 'alliance_id' => $alliance->id,
                 'user_id' => User::factory()->create()->id,
@@ -381,7 +384,10 @@ class BotAllianceJoinGatesTest extends IsolatedAccountTestCase
         $founder = $this->createBot();
         $alliance = $this->makeBotAlliance($founder);
 
-        for ($i = 0; $i < 15; $i++) {
+        // Fill every slot beside the founder's, so the alliance sits exactly
+        // at whatever the configured ceiling is — no hardcoded member count.
+        $slots = max(0, (int) config('bots.alliance.max_members', 24) - 1);
+        for ($i = 0; $i < $slots; $i++) {
             AllianceMember::create([
                 'alliance_id' => $alliance->id,
                 'user_id' => User::factory()->create()->id,

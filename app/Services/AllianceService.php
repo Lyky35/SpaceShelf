@@ -451,7 +451,7 @@ class AllianceService
 
         // Bot-founded alliances enforce the membership ceiling on join too.
         if ($this->isBotAlliance($alliance)
-            && $this->getAllianceMembers($alliance->id)->count() >= (int) config('bots.alliance.max_members', 16)) {
+            && $this->getAllianceMembers($alliance->id)->count() >= (int) config('bots.alliance.max_members', 24)) {
             throw new Exception(__('t_ingame.alliance.err_gate_full'));
         }
 
@@ -594,7 +594,7 @@ class AllianceService
     {
         $members = $this->getAllianceMembers($alliance->id);
 
-        if ($members->count() >= (int) config('bots.alliance.max_members', 16)) {
+        if ($members->count() >= (int) config('bots.alliance.max_members', 24)) {
             return __('t_ingame.alliance.err_gate_full');
         }
 
