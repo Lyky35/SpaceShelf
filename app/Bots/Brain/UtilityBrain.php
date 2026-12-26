@@ -1954,23 +1954,33 @@ final class UtilityBrain implements BotBrain
      * battlefield cleanup runs at coordinates where the bot's OWN battle or
      * spy reports still remember a fat debris field — humans fly the
      * recyclers out to the wreck site they just made, and so should the
-     * bots. Own-coordinate debris is cleared before any travel run, then
-     * jobs run richest-field-first; values are misread like a human
-     * eyeball would (value_fuzz), empty harbors get an emergency batch, a
-     * small standing corps trickles along in peacetime, and recyclers sit
-     * out while an attack fleet is inbound at their destination.
+     * bots. A field the bot's own battle report vouches for is never
+     * forgotten: recyclers always follow up on the wreckage a battle just
+     * made, win or lose. Own-coordinate debris is cleared before any travel
+     * run, then jobs run richest-field-first; values are misread like a
+     * human eyeball would (value_fuzz), empty harbors get an emergency
+     * batch, a small standing corps trickles along in peacetime, and
+     * recyclers sit out while an attack fleet is inbound at their
+     * destination.
      */
     private function recycleDebris(BrainSnapshot $snapshot): int
     {
+        $now = (int) Date::now()->timestamp;
+
         // Humans forget the salvage run; recycling is a habit, not a clock.
-        if (random_int(1, 100) <= (int) round((float) config('bots.recycle.forget_chance', 0.15) * 100)) {
+        // The bot never forgets its own wreckage, though: a fresh battle
+        // report vouches for debris its fleets made or witnessed, and the
+        // harvest always goes. Only the rumor of a spy report is forgettable.
+        if (
+            !$this->remembersBattleWreckage($snapshot, $now) &&
+            random_int(1, 100) <= (int) round((float) config('bots.recycle.forget_chance', 0.15) * 100)
+        ) {
             return 0;
         }
 
         $maxMissions = (int) config('bots.recycle.actions_per_visit', 1);
         $minDebrisValue = (float) config('bots.recycle.min_debris_value', 10000);
         $fuzz = max(0.0, (float) config('bots.recycle.value_fuzz', 0.4));
-        $now = (int) Date::now()->timestamp;
 
         $recycler = ObjectService::getUnitObjectByMachineName('recycler');
         $capacity = $recycler->properties->capacity->calculate($snapshot->player)->totalValue;
@@ -2180,6 +2190,32 @@ final class UtilityBrain implements BotBrain
         }
 
         return $actions + $missions;
+    }
+
+    /**
+     * Whether any of the bot's own battle reports within the salvage TTL
+     * still vouch for a debris field — wreckage its fleets made at the
+     * target or witnessed at home. Ownership lives only on the delivered
+     * message, so the reports table is joined through the messages table
+     * (the same rule salvageFields uses). This is what lets the harvest run
+     * skip the forget roll: the bot remembers the fight it just won or lost
+     * and always sends recyclers to collect.
+     */
+    private function remembersBattleWreckage(BrainSnapshot $snapshot, int $now): bool
+    {
+        $ttlSeconds = max(1, (int) config('bots.recycle.salvage_ttl_hours', 6)) * 3600;
+        $userId = $snapshot->player->getId();
+
+        return BattleReport::query()
+            ->whereNotNull('debris')
+            ->where('created_at', '>=', date('Y-m-d H:i:s', $now - $ttlSeconds))
+            ->whereExists(function (Builder $query) use ($userId): void {
+                $query->select(DB::raw(1))
+                    ->from('messages')
+                    ->where('messages.user_id', $userId)
+                    ->whereColumn('messages.battle_report_id', 'battle_reports.id');
+            })
+            ->exists();
     }
 
     /**

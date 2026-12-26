@@ -456,6 +456,33 @@ class BotRecyclerPolicyTest extends IsolatedAccountTestCase
         );
     }
 
+    public function testBattleWreckageIsNeverForgotten(): void
+    {
+        // Force the forget roll to always fire — but a fresh battle report
+        // vouches for the wreckage the bot's own fleet made, so the harvest
+        // still goes. The bot never forgets a fight it just won or lost.
+        config(['bots.recycle.forget_chance' => 1.0]);
+
+        $bot = $this->createBot('collector');
+        $player = $this->reloadPlayer($bot);
+
+        $home = $this->homePlanet($player);
+        $home->addUnit('recycler', 2);
+        $home->addResources(new Resources(0, 0, 60000, 0));
+
+        $coords = $this->freeCoordinate($player);
+        $this->createDebrisField($player, $coords, new Resources(40000, 20000, 0, 0));
+        $this->createBattleReport($bot, $coords, ['metal' => 40000, 'crystal' => 20000, 'deuterium' => 0]);
+
+        $this->playOnce($bot);
+
+        $this->assertSame(
+            1,
+            FleetMission::where('user_id', $bot->user_id)->where('mission_type', 8)->count(),
+            'A fresh battle report vouches for the wreckage: recyclers always follow up, win or lose.',
+        );
+    }
+
     public function testStandingCorpsTricklesInPeacetime(): void
     {
         config([
