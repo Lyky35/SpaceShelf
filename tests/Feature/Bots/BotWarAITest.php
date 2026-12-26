@@ -856,8 +856,9 @@ class BotWarAITest extends IsolatedAccountTestCase
 
     /**
      * The gate lifts the moment a recycler rests in the harbor: the raid
-     * launches and the recycler rides along as the debris escort, so the
-     * battlefield the fight makes is looted the hour it ends.
+     * launches, and the recycler stays home — recyclers never ride the
+     * attack fleet; the debris the fight makes is harvested by a later
+     * salvage run.
      */
     public function testGeneralWithARestlingRecyclerRaids(): void
     {
@@ -894,11 +895,7 @@ class BotWarAITest extends IsolatedAccountTestCase
             ->first();
 
         $this->assertNotNull($mission, 'The salvage-first gate must lift once a recycler rests in the harbor.');
-        $this->assertGreaterThanOrEqual(
-            1,
-            (int) $mission->recycler,
-            'The resting recycler must ride the raid as the debris escort.',
-        );
+        $this->assertSame(0, (int) $mission->recycler, 'Recyclers never ride the attack fleet; the harvest follows later.');
     }
 
     /**
@@ -1593,7 +1590,7 @@ class BotWarAITest extends IsolatedAccountTestCase
         );
     }
 
-    public function testRaidEscortsARecyclerForTheDebris(): void
+    public function testRaidLeavesRecyclersAtHome(): void
     {
         $this->forceRaidRoll();
 
@@ -1627,45 +1624,7 @@ class BotWarAITest extends IsolatedAccountTestCase
             ->first();
 
         $this->assertNotNull($mission, 'Expected the standard rich-target raid to launch.');
-        $this->assertSame(1, (int) $mission->recycler, 'The strike group escorts one recycler by default.');
-    }
-
-    public function testRecyclerEscortIsCappedByStock(): void
-    {
-        config(['bots.war.attack.recycler_escort_max' => 3]);
-        $this->forceRaidRoll();
-
-        $bot = $this->createBot('general');
-        $player = $this->reloadPlayer($bot);
-
-        [$target, $targetUserId] = $this->createForeignTarget($player);
-        $target->addResources(new Resources(150000, 90000, 0, 0));
-
-        $this->setScore((int) $bot->user_id, 50000);
-        $this->setScore($targetUserId, 50000);
-        $this->createSpyIntel($player, $target, [
-            'metal' => 150000,
-            'crystal' => 90000,
-            'deuterium' => 0,
-        ]);
-
-        $home = $this->homePlanet($player);
-        $home->addUnit('light_fighter', 200);
-        $home->addUnit('recycler', 2);
-        $home->addResources(new Resources(0, 0, 100000, 0));
-
-        $this->playOnce($bot);
-
-        $coords = $target->getPlanetCoordinates();
-        $mission = FleetMission::where('user_id', $bot->user_id)
-            ->where('mission_type', 1)
-            ->where('galaxy_to', $coords->galaxy)
-            ->where('system_to', $coords->system)
-            ->where('position_to', $coords->position)
-            ->first();
-
-        $this->assertNotNull($mission, 'Expected the standard rich-target raid to launch.');
-        $this->assertSame(2, (int) $mission->recycler, 'The launch planet only had two recyclers.');
+        $this->assertSame(0, (int) $mission->recycler, 'Recyclers rest at home; the attack fleet never carries them.');
     }
 
     /**
@@ -2093,7 +2052,7 @@ class BotWarAITest extends IsolatedAccountTestCase
 
         // A fat probe pen in the harbor: spy drones fly espionage
         // missions only — attack waves stay combat ships plus the loot
-        // escorts (cargo/recycler), never scouts of any kind.
+        // escorts (cargo only), never scouts of any kind.
         $home = $this->homePlanet($player);
         $home->addUnit('light_fighter', 200);
         $home->addUnit('espionage_probe', 6);

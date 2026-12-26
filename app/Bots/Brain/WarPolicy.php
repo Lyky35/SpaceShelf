@@ -595,11 +595,6 @@ final class WarPolicy
 
             $fleet = $this->strikeFleet($from, 1.0);
 
-            // Same debris escort as solo raids; attached before the
-            // window math so the slow recycler is honestly accounted
-            // for in the union deadline check and the fuel bill below.
-            $this->attachRecycler($from, $fleet);
-
             $deadline = (int) $union->time_arrival + $unionService->getMaxDelayTime($union);
 
             // Fly the usual cruise speed when that still catches the union;
@@ -894,14 +889,6 @@ final class WarPolicy
                 // win chance we just verified holds with them aboard).
                 $this->attachCargo($from, $player, $units, $loot);
 
-                // Debris escort (fork-original, best-effort, NOT
-                // documented upstream): a recycler or two rides along so
-                // the raiders scoop the battlefield the moment the fight
-                // resolves. Like cargo, recyclers barely fight — the win
-                // chance we just verified holds with them aboard — and
-                // the fuel check below already bills them.
-                $this->attachRecycler($from, $units);
-
                 // The assembled fleet must be able to pay its own fuel from
                 // the strike planet's deuterium stock. Every bigger fraction
                 // burns more than this one that just won, so there is no
@@ -959,12 +946,12 @@ final class WarPolicy
     /**
      * The salvage-first gate (bots.war.salvage_first): a listed profile does
      * not raid until it owns at least one recycler resting in its harbors.
-     * A raid without recyclers turns every kill into a debris field nobody
-     * harvests — recyclers only ride along as the escort
-     * (attack.recycler_escort_max) once they rest in a harbor, and the
-     * standing salvage corps (bots.recycle) is what builds the first one.
-     * Resting stock only: recyclers away on salvage runs do not count, which
-     * briefly pauses raiding while the harvest is in progress.
+     * A raid flown with no harvest capacity in reserve turns every kill into
+     * a debris field nobody scoops — the standing salvage corps (bots.recycle)
+     * builds the first recycler, and the debris fields raids leave behind are
+     * harvested by later salvage runs; recyclers never ride the attack fleet
+     * itself. Resting stock only: recyclers away on salvage runs do not
+     * count, which briefly pauses raiding while the harvest is in progress.
      */
     private function holdsRaidsForSalvage(BrainSnapshot $snapshot, Personality $personality): bool
     {
@@ -1556,32 +1543,6 @@ final class WarPolicy
         });
 
         return array_map(static fn (int $index) => $targets[$index], $keys);
-    }
-
-    /**
-     * Debris harvest escort (fork-original, best-effort, NOT documented
-     * upstream): carry up to the configured number of recyclers from the
-     * strike planet's stock so the attack fleet loots the debris field
-     * the battle engine writes, instead of waiting to rediscover it from
-     * the combat report on a later visit. The planet's actual stock caps
-     * the escort; 0 disables it.
-     */
-    private function attachRecycler(PlanetService $from, UnitCollection $units): void
-    {
-        $maxEscort = (int) config('bots.war.attack.recycler_escort_max', 0);
-        if ($maxEscort <= 0) {
-            return;
-        }
-
-        $stock = $from->getShipUnits()->getAmountByMachineName('recycler');
-        if ($stock <= 0) {
-            return;
-        }
-
-        $units->addUnit(
-            ObjectService::getUnitObjectByMachineName('recycler'),
-            min($stock, $maxEscort),
-        );
     }
 
     /**

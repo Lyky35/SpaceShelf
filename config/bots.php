@@ -532,15 +532,6 @@ return [
             // target per visit.
             'gamble_chance' => 0.08,
 
-            // Debris harvest escort (fork-original, best-effort, NOT
-            // documented upstream): raiders carry up to this many
-            // recyclers from the strike planet's stock so they scoop the
-            // battlefield the moment the fight resolves, instead of
-            // rediscovering it from the combat report on a later visit.
-            // 0 disables the escort; the stock of the launch planet caps
-            // it in practice.
-            'recycler_escort_max' => 1,
-
             // Minimum battle-simulation win probability before committing to
             // an attack (sample-averaged, see sim_samples).
             'success_chance' => 0.7,
