@@ -135,6 +135,9 @@ of the 10 defense structures (vanilla's Alien Life Directive VI slot is
 repurposed for defense — fork divergence); the `unit_count` condition now
 sums ship AND defense units to support VI, and Directive IV gained the
 missing Interplanetary Missiles mission (all 10 defense structures covered).
+Every V/VI mission and chapter reward is set to one quarter of the build cost
+it repays — a mission pays target x unit price / 4 per resource and the
+chapter bonus one quarter of the chapter's total build cost (2026-12-30).
 Chapter VII (and the true content of the best-effort
 chapters III + IV + V + VI, the Directive I chapter bonus and
 Directive II sub-step texts) are not extractable from the public web —

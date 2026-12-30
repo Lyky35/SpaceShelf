@@ -10,6 +10,7 @@ use OGame\GameObjects\Models\DefenseObject;
 use OGame\GameObjects\Models\ShipObject;
 use OGame\Models\DirectiveActivityMarker;
 use OGame\Models\DirectiveProgress;
+use OGame\Models\Resources;
 use OGame\Models\User;
 use OGame\Services\AllianceService;
 use OGame\Services\BuddyService;
@@ -512,11 +513,20 @@ class DirectivesTest extends IsolatedAccountTestCase
         $missions = $chapter['missions'];
         $this->assertCount(51, $missions);
 
+        $shipObjects = ObjectService::getShipObjects();
         $ships = array_map(
             static fn (ShipObject $object): string => $object->machine_name,
-            ObjectService::getShipObjects()
+            $shipObjects
         );
         $this->assertCount(17, $ships);
+
+        // machine_name => unit price, for the reward invariant below.
+        /** @var array<string, Resources> $unitPrices */
+        $unitPrices = [];
+        foreach ($shipObjects as $object) {
+            /** @var ShipObject $object */
+            $unitPrices[$object->machine_name] = $object->price->resources;
+        }
 
         $covered = [];
         foreach ($missions as $missionId => $mission) {
@@ -531,6 +541,25 @@ class DirectivesTest extends IsolatedAccountTestCase
             $this->assertContains((int) $condition['target'], [10, 100, 1000], $missionId . ' has an unknown tier');
             $covered[$objects[0] . ':' . (int) $condition['target']] = true;
             $this->assertTrue(Lang::has((string) $mission['title']), $missionId . ' title key is missing');
+
+            // Reward invariant: every reward is one quarter of the build cost
+            // of the mission target (target x unit price / 4 per resource).
+            /** @var array<string, mixed> $rewards */
+            $rewards = $mission['rewards'];
+            $price = $unitPrices[$objects[0]];
+            $target = (int) $condition['target'];
+            $expected = [
+                'metal' => intdiv((int) $price->metal->get() * $target, 4),
+                'crystal' => intdiv((int) $price->crystal->get() * $target, 4),
+                'deuterium' => intdiv((int) $price->deuterium->get() * $target, 4),
+            ];
+            foreach (['metal', 'crystal', 'deuterium'] as $resource) {
+                $this->assertSame(
+                    $expected[$resource],
+                    (int) ($rewards[$resource] ?? 0),
+                    $missionId . " {$resource} reward is not one quarter of the build cost"
+                );
+            }
         }
         foreach ($ships as $machine) {
             foreach ([10, 100, 1000] as $tier) {
@@ -569,8 +598,9 @@ class DirectivesTest extends IsolatedAccountTestCase
         $claim = $this->claim('directive_v', 'v_light_fighter_10');
         $claim->assertStatus(200);
         $claim->assertJson(['success' => true]);
-        $this->assertSame(600, (int) DB::table('planets')->where('id', $this->currentPlanetId)->value('metal') - $metalBefore);
-        $this->assertSame(300, (int) DB::table('planets')->where('id', $this->currentPlanetId)->value('crystal') - $crystalBefore);
+        // Ten light fighters cost 30000/10000; the reward repays one quarter.
+        $this->assertSame(7500, (int) DB::table('planets')->where('id', $this->currentPlanetId)->value('metal') - $metalBefore);
+        $this->assertSame(2500, (int) DB::table('planets')->where('id', $this->currentPlanetId)->value('crystal') - $crystalBefore);
     }
 
     /**
@@ -592,11 +622,20 @@ class DirectivesTest extends IsolatedAccountTestCase
         $missions = $chapter['missions'];
         $this->assertCount(30, $missions);
 
+        $defenseObjects = ObjectService::getDefenseObjects();
         $structures = array_map(
             static fn (DefenseObject $object): string => $object->machine_name,
-            ObjectService::getDefenseObjects()
+            $defenseObjects
         );
         $this->assertCount(10, $structures);
+
+        // machine_name => unit price, for the reward invariant below.
+        /** @var array<string, Resources> $unitPrices */
+        $unitPrices = [];
+        foreach ($defenseObjects as $object) {
+            /** @var DefenseObject $object */
+            $unitPrices[$object->machine_name] = $object->price->resources;
+        }
 
         $covered = [];
         foreach ($missions as $missionId => $mission) {
@@ -611,6 +650,25 @@ class DirectivesTest extends IsolatedAccountTestCase
             $this->assertContains((int) $condition['target'], [10, 100, 1000], $missionId . ' has an unknown tier');
             $covered[$objects[0] . ':' . (int) $condition['target']] = true;
             $this->assertTrue(Lang::has((string) $mission['title']), $missionId . ' title key is missing');
+
+            // Reward invariant: every reward is one quarter of the build cost
+            // of the mission target (target x unit price / 4 per resource).
+            /** @var array<string, mixed> $rewards */
+            $rewards = $mission['rewards'];
+            $price = $unitPrices[$objects[0]];
+            $target = (int) $condition['target'];
+            $expected = [
+                'metal' => intdiv((int) $price->metal->get() * $target, 4),
+                'crystal' => intdiv((int) $price->crystal->get() * $target, 4),
+                'deuterium' => intdiv((int) $price->deuterium->get() * $target, 4),
+            ];
+            foreach (['metal', 'crystal', 'deuterium'] as $resource) {
+                $this->assertSame(
+                    $expected[$resource],
+                    (int) ($rewards[$resource] ?? 0),
+                    $missionId . " {$resource} reward is not one quarter of the build cost"
+                );
+            }
         }
         foreach ($structures as $machine) {
             foreach ([10, 100, 1000] as $tier) {
@@ -641,8 +699,9 @@ class DirectivesTest extends IsolatedAccountTestCase
         $claim = $this->claim('directive_vi', 'vi_rocket_launcher_10');
         $claim->assertStatus(200);
         $claim->assertJson(['success' => true]);
-        $this->assertSame(400, (int) DB::table('planets')->where('id', $this->currentPlanetId)->value('metal') - $metalBefore);
-        $this->assertSame(200, (int) DB::table('planets')->where('id', $this->currentPlanetId)->value('crystal') - $crystalBefore);
+        // Ten rocket launchers cost 20000/0/0; the reward repays one quarter.
+        $this->assertSame(5000, (int) DB::table('planets')->where('id', $this->currentPlanetId)->value('metal') - $metalBefore);
+        $this->assertSame(0, (int) DB::table('planets')->where('id', $this->currentPlanetId)->value('crystal') - $crystalBefore);
 
         // Interplanetary missiles - the structure Directive IV used to miss and
         // that Directive VI tracks as a unit count - complete their own mission.

@@ -29,10 +29,11 @@
 |   exact in-game defense structure names) and the Directive V fleet +
 |   Directive VI defense chapters (one unit_count mission per ship / defense
 |   structure at 10/100/1000 held on any planet; titles are "Build N <name>"
-|   with the exact in-game machine names). They
-|   follow the scale of the verified chapter bonus and of the other documented
-|   rewards; replace them once the vanilla quest data can be dumped from a
-|   live universe. Each such reward is marked below. Vanilla's Directive IV
+|   with the exact in-game machine names). The Directive I-IV rewards follow
+|   the scale of the verified chapter bonus and of the other documented
+|   rewards, while the Directive V/VI rewards are one quarter of the build cost
+|   of their target; replace them once the vanilla quest data can be dumped
+|   from a live universe. Each such reward is marked below. Vanilla's Directive IV
 |   is the confirmed "Deep Space" chapter and vanilla's Directive VI is the
 |   "Alien Life" chapter (docs/DIRECTIVES-PLAN.md §1); this
 |   fork's Directive IV is a deliberately defense-themed stand-in, and this
@@ -696,9 +697,9 @@ return [
             'tab' => 'V',
             'title' => 't_directives.chapters.directive_v.title',
             'chapter_rewards' => [
-                'metal' => 6000, // best-effort, not documented upstream
-                'crystal' => 3000, // best-effort, not documented upstream
-                'deuterium' => 1500, // best-effort, not documented upstream
+                'metal' => 1481017500, // best-effort, not documented upstream
+                'crystal' => 1179652500, // best-effort, not documented upstream
+                'deuterium' => 302058750, // best-effort, not documented upstream
                 'dark_matter' => 5000, // best-effort, not documented upstream
             ],
             'missions' => [
@@ -712,12 +713,12 @@ return [
                 // exact in-game ship names; completion is sticky once recorded,
                 // matching the "Build N" current-holdings semantics (ships that
                 // later sail away with a fleet keep the mission completed).
-                // Rewards scale per tier (tier 100 pays 4x the tier-10 reward,
-                // tier 1000 pays 12x) and per ship value class (utility < light
-                // warship < medium warship < heavy warship), following the scale
-                // of the other chapters' best-effort rewards. Replace the whole
-                // chapter once the vanilla quest data can be dumped from a live
-                // universe.
+                // Every reward is one quarter of the build cost it repays: a
+                // mission pays target x unit price / 4 per resource (so tier 100
+                // pays 10x and tier 1000 pays 100x the tier-10 reward), and the
+                // chapter bonus pays one quarter of the total build cost of all
+                // missions in the chapter. Replace the whole chapter once the
+                // vanilla quest data can be dumped from a live universe.
                 'v_light_fighter_10' => [
                     'title' => 't_directives.missions.v_light_fighter_10.title',
                     'condition' => [
@@ -727,8 +728,8 @@ return [
                         'scope' => 'any',
                     ],
                     'rewards' => [
-                        'metal' => 600, // best-effort, not documented upstream
-                        'crystal' => 300, // best-effort, not documented upstream
+                        'metal' => 7500, // best-effort, not documented upstream
+                        'crystal' => 2500, // best-effort, not documented upstream
                     ],
                 ],
                 'v_light_fighter_100' => [
@@ -740,8 +741,8 @@ return [
                         'scope' => 'any',
                     ],
                     'rewards' => [
-                        'metal' => 2400, // best-effort, not documented upstream
-                        'crystal' => 1200, // best-effort, not documented upstream
+                        'metal' => 75000, // best-effort, not documented upstream
+                        'crystal' => 25000, // best-effort, not documented upstream
                     ],
                 ],
                 'v_light_fighter_1000' => [
@@ -753,8 +754,8 @@ return [
                         'scope' => 'any',
                     ],
                     'rewards' => [
-                        'metal' => 7200, // best-effort, not documented upstream
-                        'crystal' => 3600, // best-effort, not documented upstream
+                        'metal' => 750000, // best-effort, not documented upstream
+                        'crystal' => 250000, // best-effort, not documented upstream
                     ],
                 ],
                 'v_heavy_fighter_10' => [
@@ -766,8 +767,8 @@ return [
                         'scope' => 'any',
                     ],
                     'rewards' => [
-                        'metal' => 600, // best-effort, not documented upstream
-                        'crystal' => 300, // best-effort, not documented upstream
+                        'metal' => 15000, // best-effort, not documented upstream
+                        'crystal' => 10000, // best-effort, not documented upstream
                     ],
                 ],
                 'v_heavy_fighter_100' => [
@@ -779,8 +780,8 @@ return [
                         'scope' => 'any',
                     ],
                     'rewards' => [
-                        'metal' => 2400, // best-effort, not documented upstream
-                        'crystal' => 1200, // best-effort, not documented upstream
+                        'metal' => 150000, // best-effort, not documented upstream
+                        'crystal' => 100000, // best-effort, not documented upstream
                     ],
                 ],
                 'v_heavy_fighter_1000' => [
@@ -792,8 +793,8 @@ return [
                         'scope' => 'any',
                     ],
                     'rewards' => [
-                        'metal' => 7200, // best-effort, not documented upstream
-                        'crystal' => 3600, // best-effort, not documented upstream
+                        'metal' => 1500000, // best-effort, not documented upstream
+                        'crystal' => 1000000, // best-effort, not documented upstream
                     ],
                 ],
                 'v_cruiser_10' => [
@@ -805,8 +806,9 @@ return [
                         'scope' => 'any',
                     ],
                     'rewards' => [
-                        'metal' => 900, // best-effort, not documented upstream
-                        'crystal' => 450, // best-effort, not documented upstream
+                        'metal' => 50000, // best-effort, not documented upstream
+                        'crystal' => 17500, // best-effort, not documented upstream
+                        'deuterium' => 5000, // best-effort, not documented upstream
                     ],
                 ],
                 'v_cruiser_100' => [
@@ -818,8 +820,9 @@ return [
                         'scope' => 'any',
                     ],
                     'rewards' => [
-                        'metal' => 3600, // best-effort, not documented upstream
-                        'crystal' => 1800, // best-effort, not documented upstream
+                        'metal' => 500000, // best-effort, not documented upstream
+                        'crystal' => 175000, // best-effort, not documented upstream
+                        'deuterium' => 50000, // best-effort, not documented upstream
                     ],
                 ],
                 'v_cruiser_1000' => [
@@ -831,8 +834,9 @@ return [
                         'scope' => 'any',
                     ],
                     'rewards' => [
-                        'metal' => 10800, // best-effort, not documented upstream
-                        'crystal' => 5400, // best-effort, not documented upstream
+                        'metal' => 5000000, // best-effort, not documented upstream
+                        'crystal' => 1750000, // best-effort, not documented upstream
+                        'deuterium' => 500000, // best-effort, not documented upstream
                     ],
                 ],
                 'v_battle_ship_10' => [
@@ -844,8 +848,8 @@ return [
                         'scope' => 'any',
                     ],
                     'rewards' => [
-                        'metal' => 900, // best-effort, not documented upstream
-                        'crystal' => 450, // best-effort, not documented upstream
+                        'metal' => 112500, // best-effort, not documented upstream
+                        'crystal' => 37500, // best-effort, not documented upstream
                     ],
                 ],
                 'v_battle_ship_100' => [
@@ -857,8 +861,8 @@ return [
                         'scope' => 'any',
                     ],
                     'rewards' => [
-                        'metal' => 3600, // best-effort, not documented upstream
-                        'crystal' => 1800, // best-effort, not documented upstream
+                        'metal' => 1125000, // best-effort, not documented upstream
+                        'crystal' => 375000, // best-effort, not documented upstream
                     ],
                 ],
                 'v_battle_ship_1000' => [
@@ -870,8 +874,8 @@ return [
                         'scope' => 'any',
                     ],
                     'rewards' => [
-                        'metal' => 10800, // best-effort, not documented upstream
-                        'crystal' => 5400, // best-effort, not documented upstream
+                        'metal' => 11250000, // best-effort, not documented upstream
+                        'crystal' => 3750000, // best-effort, not documented upstream
                     ],
                 ],
                 'v_battlecruiser_10' => [
@@ -883,9 +887,9 @@ return [
                         'scope' => 'any',
                     ],
                     'rewards' => [
-                        'metal' => 1200, // best-effort, not documented upstream
-                        'crystal' => 600, // best-effort, not documented upstream
-                        'deuterium' => 200, // best-effort, not documented upstream
+                        'metal' => 75000, // best-effort, not documented upstream
+                        'crystal' => 100000, // best-effort, not documented upstream
+                        'deuterium' => 37500, // best-effort, not documented upstream
                     ],
                 ],
                 'v_battlecruiser_100' => [
@@ -897,9 +901,9 @@ return [
                         'scope' => 'any',
                     ],
                     'rewards' => [
-                        'metal' => 4800, // best-effort, not documented upstream
-                        'crystal' => 2400, // best-effort, not documented upstream
-                        'deuterium' => 800, // best-effort, not documented upstream
+                        'metal' => 750000, // best-effort, not documented upstream
+                        'crystal' => 1000000, // best-effort, not documented upstream
+                        'deuterium' => 375000, // best-effort, not documented upstream
                     ],
                 ],
                 'v_battlecruiser_1000' => [
@@ -911,9 +915,9 @@ return [
                         'scope' => 'any',
                     ],
                     'rewards' => [
-                        'metal' => 14400, // best-effort, not documented upstream
-                        'crystal' => 7200, // best-effort, not documented upstream
-                        'deuterium' => 2400, // best-effort, not documented upstream
+                        'metal' => 7500000, // best-effort, not documented upstream
+                        'crystal' => 10000000, // best-effort, not documented upstream
+                        'deuterium' => 3750000, // best-effort, not documented upstream
                     ],
                 ],
                 'v_bomber_10' => [
@@ -925,8 +929,9 @@ return [
                         'scope' => 'any',
                     ],
                     'rewards' => [
-                        'metal' => 900, // best-effort, not documented upstream
-                        'crystal' => 450, // best-effort, not documented upstream
+                        'metal' => 125000, // best-effort, not documented upstream
+                        'crystal' => 62500, // best-effort, not documented upstream
+                        'deuterium' => 37500, // best-effort, not documented upstream
                     ],
                 ],
                 'v_bomber_100' => [
@@ -938,8 +943,9 @@ return [
                         'scope' => 'any',
                     ],
                     'rewards' => [
-                        'metal' => 3600, // best-effort, not documented upstream
-                        'crystal' => 1800, // best-effort, not documented upstream
+                        'metal' => 1250000, // best-effort, not documented upstream
+                        'crystal' => 625000, // best-effort, not documented upstream
+                        'deuterium' => 375000, // best-effort, not documented upstream
                     ],
                 ],
                 'v_bomber_1000' => [
@@ -951,8 +957,9 @@ return [
                         'scope' => 'any',
                     ],
                     'rewards' => [
-                        'metal' => 10800, // best-effort, not documented upstream
-                        'crystal' => 5400, // best-effort, not documented upstream
+                        'metal' => 12500000, // best-effort, not documented upstream
+                        'crystal' => 6250000, // best-effort, not documented upstream
+                        'deuterium' => 3750000, // best-effort, not documented upstream
                     ],
                 ],
                 'v_destroyer_10' => [
@@ -964,8 +971,9 @@ return [
                         'scope' => 'any',
                     ],
                     'rewards' => [
-                        'metal' => 900, // best-effort, not documented upstream
-                        'crystal' => 450, // best-effort, not documented upstream
+                        'metal' => 150000, // best-effort, not documented upstream
+                        'crystal' => 125000, // best-effort, not documented upstream
+                        'deuterium' => 37500, // best-effort, not documented upstream
                     ],
                 ],
                 'v_destroyer_100' => [
@@ -977,8 +985,9 @@ return [
                         'scope' => 'any',
                     ],
                     'rewards' => [
-                        'metal' => 3600, // best-effort, not documented upstream
-                        'crystal' => 1800, // best-effort, not documented upstream
+                        'metal' => 1500000, // best-effort, not documented upstream
+                        'crystal' => 1250000, // best-effort, not documented upstream
+                        'deuterium' => 375000, // best-effort, not documented upstream
                     ],
                 ],
                 'v_destroyer_1000' => [
@@ -990,8 +999,9 @@ return [
                         'scope' => 'any',
                     ],
                     'rewards' => [
-                        'metal' => 10800, // best-effort, not documented upstream
-                        'crystal' => 5400, // best-effort, not documented upstream
+                        'metal' => 15000000, // best-effort, not documented upstream
+                        'crystal' => 12500000, // best-effort, not documented upstream
+                        'deuterium' => 3750000, // best-effort, not documented upstream
                     ],
                 ],
                 'v_deathstar_10' => [
@@ -1003,9 +1013,9 @@ return [
                         'scope' => 'any',
                     ],
                     'rewards' => [
-                        'metal' => 1200, // best-effort, not documented upstream
-                        'crystal' => 600, // best-effort, not documented upstream
-                        'deuterium' => 200, // best-effort, not documented upstream
+                        'metal' => 12500000, // best-effort, not documented upstream
+                        'crystal' => 10000000, // best-effort, not documented upstream
+                        'deuterium' => 2500000, // best-effort, not documented upstream
                     ],
                 ],
                 'v_deathstar_100' => [
@@ -1017,9 +1027,9 @@ return [
                         'scope' => 'any',
                     ],
                     'rewards' => [
-                        'metal' => 4800, // best-effort, not documented upstream
-                        'crystal' => 2400, // best-effort, not documented upstream
-                        'deuterium' => 800, // best-effort, not documented upstream
+                        'metal' => 125000000, // best-effort, not documented upstream
+                        'crystal' => 100000000, // best-effort, not documented upstream
+                        'deuterium' => 25000000, // best-effort, not documented upstream
                     ],
                 ],
                 'v_deathstar_1000' => [
@@ -1031,9 +1041,9 @@ return [
                         'scope' => 'any',
                     ],
                     'rewards' => [
-                        'metal' => 14400, // best-effort, not documented upstream
-                        'crystal' => 7200, // best-effort, not documented upstream
-                        'deuterium' => 2400, // best-effort, not documented upstream
+                        'metal' => 1250000000, // best-effort, not documented upstream
+                        'crystal' => 1000000000, // best-effort, not documented upstream
+                        'deuterium' => 250000000, // best-effort, not documented upstream
                     ],
                 ],
                 'v_reaper_10' => [
@@ -1045,9 +1055,9 @@ return [
                         'scope' => 'any',
                     ],
                     'rewards' => [
-                        'metal' => 1200, // best-effort, not documented upstream
-                        'crystal' => 600, // best-effort, not documented upstream
-                        'deuterium' => 200, // best-effort, not documented upstream
+                        'metal' => 212500, // best-effort, not documented upstream
+                        'crystal' => 137500, // best-effort, not documented upstream
+                        'deuterium' => 50000, // best-effort, not documented upstream
                     ],
                 ],
                 'v_reaper_100' => [
@@ -1059,9 +1069,9 @@ return [
                         'scope' => 'any',
                     ],
                     'rewards' => [
-                        'metal' => 4800, // best-effort, not documented upstream
-                        'crystal' => 2400, // best-effort, not documented upstream
-                        'deuterium' => 800, // best-effort, not documented upstream
+                        'metal' => 2125000, // best-effort, not documented upstream
+                        'crystal' => 1375000, // best-effort, not documented upstream
+                        'deuterium' => 500000, // best-effort, not documented upstream
                     ],
                 ],
                 'v_reaper_1000' => [
@@ -1073,9 +1083,9 @@ return [
                         'scope' => 'any',
                     ],
                     'rewards' => [
-                        'metal' => 14400, // best-effort, not documented upstream
-                        'crystal' => 7200, // best-effort, not documented upstream
-                        'deuterium' => 2400, // best-effort, not documented upstream
+                        'metal' => 21250000, // best-effort, not documented upstream
+                        'crystal' => 13750000, // best-effort, not documented upstream
+                        'deuterium' => 5000000, // best-effort, not documented upstream
                     ],
                 ],
                 'v_pathfinder_10' => [
@@ -1087,8 +1097,9 @@ return [
                         'scope' => 'any',
                     ],
                     'rewards' => [
-                        'metal' => 400, // best-effort, not documented upstream
-                        'crystal' => 200, // best-effort, not documented upstream
+                        'metal' => 20000, // best-effort, not documented upstream
+                        'crystal' => 37500, // best-effort, not documented upstream
+                        'deuterium' => 20000, // best-effort, not documented upstream
                     ],
                 ],
                 'v_pathfinder_100' => [
@@ -1100,8 +1111,9 @@ return [
                         'scope' => 'any',
                     ],
                     'rewards' => [
-                        'metal' => 1600, // best-effort, not documented upstream
-                        'crystal' => 800, // best-effort, not documented upstream
+                        'metal' => 200000, // best-effort, not documented upstream
+                        'crystal' => 375000, // best-effort, not documented upstream
+                        'deuterium' => 200000, // best-effort, not documented upstream
                     ],
                 ],
                 'v_pathfinder_1000' => [
@@ -1113,8 +1125,9 @@ return [
                         'scope' => 'any',
                     ],
                     'rewards' => [
-                        'metal' => 4800, // best-effort, not documented upstream
-                        'crystal' => 2400, // best-effort, not documented upstream
+                        'metal' => 2000000, // best-effort, not documented upstream
+                        'crystal' => 3750000, // best-effort, not documented upstream
+                        'deuterium' => 2000000, // best-effort, not documented upstream
                     ],
                 ],
                 'v_small_cargo_10' => [
@@ -1126,8 +1139,8 @@ return [
                         'scope' => 'any',
                     ],
                     'rewards' => [
-                        'metal' => 400, // best-effort, not documented upstream
-                        'crystal' => 200, // best-effort, not documented upstream
+                        'metal' => 5000, // best-effort, not documented upstream
+                        'crystal' => 5000, // best-effort, not documented upstream
                     ],
                 ],
                 'v_small_cargo_100' => [
@@ -1139,8 +1152,8 @@ return [
                         'scope' => 'any',
                     ],
                     'rewards' => [
-                        'metal' => 1600, // best-effort, not documented upstream
-                        'crystal' => 800, // best-effort, not documented upstream
+                        'metal' => 50000, // best-effort, not documented upstream
+                        'crystal' => 50000, // best-effort, not documented upstream
                     ],
                 ],
                 'v_small_cargo_1000' => [
@@ -1152,8 +1165,8 @@ return [
                         'scope' => 'any',
                     ],
                     'rewards' => [
-                        'metal' => 4800, // best-effort, not documented upstream
-                        'crystal' => 2400, // best-effort, not documented upstream
+                        'metal' => 500000, // best-effort, not documented upstream
+                        'crystal' => 500000, // best-effort, not documented upstream
                     ],
                 ],
                 'v_large_cargo_10' => [
@@ -1165,8 +1178,8 @@ return [
                         'scope' => 'any',
                     ],
                     'rewards' => [
-                        'metal' => 400, // best-effort, not documented upstream
-                        'crystal' => 200, // best-effort, not documented upstream
+                        'metal' => 15000, // best-effort, not documented upstream
+                        'crystal' => 15000, // best-effort, not documented upstream
                     ],
                 ],
                 'v_large_cargo_100' => [
@@ -1178,8 +1191,8 @@ return [
                         'scope' => 'any',
                     ],
                     'rewards' => [
-                        'metal' => 1600, // best-effort, not documented upstream
-                        'crystal' => 800, // best-effort, not documented upstream
+                        'metal' => 150000, // best-effort, not documented upstream
+                        'crystal' => 150000, // best-effort, not documented upstream
                     ],
                 ],
                 'v_large_cargo_1000' => [
@@ -1191,8 +1204,8 @@ return [
                         'scope' => 'any',
                     ],
                     'rewards' => [
-                        'metal' => 4800, // best-effort, not documented upstream
-                        'crystal' => 2400, // best-effort, not documented upstream
+                        'metal' => 1500000, // best-effort, not documented upstream
+                        'crystal' => 1500000, // best-effort, not documented upstream
                     ],
                 ],
                 'v_colony_ship_10' => [
@@ -1204,8 +1217,9 @@ return [
                         'scope' => 'any',
                     ],
                     'rewards' => [
-                        'metal' => 400, // best-effort, not documented upstream
-                        'crystal' => 200, // best-effort, not documented upstream
+                        'metal' => 25000, // best-effort, not documented upstream
+                        'crystal' => 50000, // best-effort, not documented upstream
+                        'deuterium' => 25000, // best-effort, not documented upstream
                     ],
                 ],
                 'v_colony_ship_100' => [
@@ -1217,8 +1231,9 @@ return [
                         'scope' => 'any',
                     ],
                     'rewards' => [
-                        'metal' => 1600, // best-effort, not documented upstream
-                        'crystal' => 800, // best-effort, not documented upstream
+                        'metal' => 250000, // best-effort, not documented upstream
+                        'crystal' => 500000, // best-effort, not documented upstream
+                        'deuterium' => 250000, // best-effort, not documented upstream
                     ],
                 ],
                 'v_colony_ship_1000' => [
@@ -1230,8 +1245,9 @@ return [
                         'scope' => 'any',
                     ],
                     'rewards' => [
-                        'metal' => 4800, // best-effort, not documented upstream
-                        'crystal' => 2400, // best-effort, not documented upstream
+                        'metal' => 2500000, // best-effort, not documented upstream
+                        'crystal' => 5000000, // best-effort, not documented upstream
+                        'deuterium' => 2500000, // best-effort, not documented upstream
                     ],
                 ],
                 'v_recycler_10' => [
@@ -1243,8 +1259,9 @@ return [
                         'scope' => 'any',
                     ],
                     'rewards' => [
-                        'metal' => 400, // best-effort, not documented upstream
-                        'crystal' => 200, // best-effort, not documented upstream
+                        'metal' => 25000, // best-effort, not documented upstream
+                        'crystal' => 15000, // best-effort, not documented upstream
+                        'deuterium' => 5000, // best-effort, not documented upstream
                     ],
                 ],
                 'v_recycler_100' => [
@@ -1256,8 +1273,9 @@ return [
                         'scope' => 'any',
                     ],
                     'rewards' => [
-                        'metal' => 1600, // best-effort, not documented upstream
-                        'crystal' => 800, // best-effort, not documented upstream
+                        'metal' => 250000, // best-effort, not documented upstream
+                        'crystal' => 150000, // best-effort, not documented upstream
+                        'deuterium' => 50000, // best-effort, not documented upstream
                     ],
                 ],
                 'v_recycler_1000' => [
@@ -1269,8 +1287,9 @@ return [
                         'scope' => 'any',
                     ],
                     'rewards' => [
-                        'metal' => 4800, // best-effort, not documented upstream
-                        'crystal' => 2400, // best-effort, not documented upstream
+                        'metal' => 2500000, // best-effort, not documented upstream
+                        'crystal' => 1500000, // best-effort, not documented upstream
+                        'deuterium' => 500000, // best-effort, not documented upstream
                     ],
                 ],
                 'v_espionage_probe_10' => [
@@ -1282,8 +1301,7 @@ return [
                         'scope' => 'any',
                     ],
                     'rewards' => [
-                        'metal' => 400, // best-effort, not documented upstream
-                        'crystal' => 200, // best-effort, not documented upstream
+                        'crystal' => 2500, // best-effort, not documented upstream
                     ],
                 ],
                 'v_espionage_probe_100' => [
@@ -1295,8 +1313,7 @@ return [
                         'scope' => 'any',
                     ],
                     'rewards' => [
-                        'metal' => 1600, // best-effort, not documented upstream
-                        'crystal' => 800, // best-effort, not documented upstream
+                        'crystal' => 25000, // best-effort, not documented upstream
                     ],
                 ],
                 'v_espionage_probe_1000' => [
@@ -1308,8 +1325,7 @@ return [
                         'scope' => 'any',
                     ],
                     'rewards' => [
-                        'metal' => 4800, // best-effort, not documented upstream
-                        'crystal' => 2400, // best-effort, not documented upstream
+                        'crystal' => 250000, // best-effort, not documented upstream
                     ],
                 ],
                 'v_solar_satellite_10' => [
@@ -1321,8 +1337,8 @@ return [
                         'scope' => 'any',
                     ],
                     'rewards' => [
-                        'metal' => 400, // best-effort, not documented upstream
-                        'crystal' => 200, // best-effort, not documented upstream
+                        'crystal' => 5000, // best-effort, not documented upstream
+                        'deuterium' => 1250, // best-effort, not documented upstream
                     ],
                 ],
                 'v_solar_satellite_100' => [
@@ -1334,8 +1350,8 @@ return [
                         'scope' => 'any',
                     ],
                     'rewards' => [
-                        'metal' => 1600, // best-effort, not documented upstream
-                        'crystal' => 800, // best-effort, not documented upstream
+                        'crystal' => 50000, // best-effort, not documented upstream
+                        'deuterium' => 12500, // best-effort, not documented upstream
                     ],
                 ],
                 'v_solar_satellite_1000' => [
@@ -1347,8 +1363,8 @@ return [
                         'scope' => 'any',
                     ],
                     'rewards' => [
-                        'metal' => 4800, // best-effort, not documented upstream
-                        'crystal' => 2400, // best-effort, not documented upstream
+                        'crystal' => 500000, // best-effort, not documented upstream
+                        'deuterium' => 125000, // best-effort, not documented upstream
                     ],
                 ],
                 'v_crawler_10' => [
@@ -1360,8 +1376,9 @@ return [
                         'scope' => 'any',
                     ],
                     'rewards' => [
-                        'metal' => 400, // best-effort, not documented upstream
-                        'crystal' => 200, // best-effort, not documented upstream
+                        'metal' => 5000, // best-effort, not documented upstream
+                        'crystal' => 5000, // best-effort, not documented upstream
+                        'deuterium' => 2500, // best-effort, not documented upstream
                     ],
                 ],
                 'v_crawler_100' => [
@@ -1373,8 +1390,9 @@ return [
                         'scope' => 'any',
                     ],
                     'rewards' => [
-                        'metal' => 1600, // best-effort, not documented upstream
-                        'crystal' => 800, // best-effort, not documented upstream
+                        'metal' => 50000, // best-effort, not documented upstream
+                        'crystal' => 50000, // best-effort, not documented upstream
+                        'deuterium' => 25000, // best-effort, not documented upstream
                     ],
                 ],
                 'v_crawler_1000' => [
@@ -1386,8 +1404,9 @@ return [
                         'scope' => 'any',
                     ],
                     'rewards' => [
-                        'metal' => 4800, // best-effort, not documented upstream
-                        'crystal' => 2400, // best-effort, not documented upstream
+                        'metal' => 500000, // best-effort, not documented upstream
+                        'crystal' => 500000, // best-effort, not documented upstream
+                        'deuterium' => 250000, // best-effort, not documented upstream
                     ],
                 ],
             ],
@@ -1396,9 +1415,9 @@ return [
             'tab' => 'VI',
             'title' => 't_directives.chapters.directive_vi.title',
             'chapter_rewards' => [
-                'metal' => 8000, // best-effort, not documented upstream
-                'crystal' => 4000, // best-effort, not documented upstream
-                'deuterium' => 2000, // best-effort, not documented upstream
+                'metal' => 44955000, // best-effort, not documented upstream
+                'crystal' => 38295000, // best-effort, not documented upstream
+                'deuterium' => 11655000, // best-effort, not documented upstream
                 'dark_matter' => 6000, // best-effort, not documented upstream
             ],
             'missions' => [
@@ -1411,12 +1430,12 @@ return [
                 // screen order), each completed by holding 10/100/1000 of that
                 // structure on any planet. Titles are "Build N <name>" reusing
                 // the exact in-game defense structure names; completion is
-                // sticky once recorded. Rewards scale per tier (tier 100 pays 4x
-                // the tier-10 reward, tier 1000 pays 12x) and per structure
-                // value, mirroring Directive IV's escalation, so the tier-10
-                // rewards equal Directive IV's level-1 rewards. Replace the
-                // whole chapter once the vanilla quest data can be dumped from a
-                // live universe.
+                // sticky once recorded. Every reward is one quarter of the build
+                // cost it repays: a mission pays target x unit price / 4 per
+                // resource (mirroring Directive V), and the chapter bonus pays
+                // one quarter of the total build cost of all missions in the
+                // chapter. Replace the whole chapter once the vanilla quest data
+                // can be dumped from a live universe.
                 'vi_rocket_launcher_10' => [
                     'title' => 't_directives.missions.vi_rocket_launcher_10.title',
                     'condition' => [
@@ -1426,8 +1445,7 @@ return [
                         'scope' => 'any',
                     ],
                     'rewards' => [
-                        'metal' => 400, // best-effort, not documented upstream
-                        'crystal' => 200, // best-effort, not documented upstream
+                        'metal' => 5000, // best-effort, not documented upstream
                     ],
                 ],
                 'vi_rocket_launcher_100' => [
@@ -1439,8 +1457,7 @@ return [
                         'scope' => 'any',
                     ],
                     'rewards' => [
-                        'metal' => 1600, // best-effort, not documented upstream
-                        'crystal' => 800, // best-effort, not documented upstream
+                        'metal' => 50000, // best-effort, not documented upstream
                     ],
                 ],
                 'vi_rocket_launcher_1000' => [
@@ -1452,8 +1469,7 @@ return [
                         'scope' => 'any',
                     ],
                     'rewards' => [
-                        'metal' => 4800, // best-effort, not documented upstream
-                        'crystal' => 2400, // best-effort, not documented upstream
+                        'metal' => 500000, // best-effort, not documented upstream
                     ],
                 ],
                 'vi_light_laser_10' => [
@@ -1465,8 +1481,8 @@ return [
                         'scope' => 'any',
                     ],
                     'rewards' => [
-                        'metal' => 500, // best-effort, not documented upstream
-                        'crystal' => 250, // best-effort, not documented upstream
+                        'metal' => 3750, // best-effort, not documented upstream
+                        'crystal' => 1250, // best-effort, not documented upstream
                     ],
                 ],
                 'vi_light_laser_100' => [
@@ -1478,8 +1494,8 @@ return [
                         'scope' => 'any',
                     ],
                     'rewards' => [
-                        'metal' => 2000, // best-effort, not documented upstream
-                        'crystal' => 1000, // best-effort, not documented upstream
+                        'metal' => 37500, // best-effort, not documented upstream
+                        'crystal' => 12500, // best-effort, not documented upstream
                     ],
                 ],
                 'vi_light_laser_1000' => [
@@ -1491,8 +1507,8 @@ return [
                         'scope' => 'any',
                     ],
                     'rewards' => [
-                        'metal' => 6000, // best-effort, not documented upstream
-                        'crystal' => 3000, // best-effort, not documented upstream
+                        'metal' => 375000, // best-effort, not documented upstream
+                        'crystal' => 125000, // best-effort, not documented upstream
                     ],
                 ],
                 'vi_heavy_laser_10' => [
@@ -1504,8 +1520,8 @@ return [
                         'scope' => 'any',
                     ],
                     'rewards' => [
-                        'metal' => 800, // best-effort, not documented upstream
-                        'crystal' => 400, // best-effort, not documented upstream
+                        'metal' => 15000, // best-effort, not documented upstream
+                        'crystal' => 5000, // best-effort, not documented upstream
                     ],
                 ],
                 'vi_heavy_laser_100' => [
@@ -1517,8 +1533,8 @@ return [
                         'scope' => 'any',
                     ],
                     'rewards' => [
-                        'metal' => 3200, // best-effort, not documented upstream
-                        'crystal' => 1600, // best-effort, not documented upstream
+                        'metal' => 150000, // best-effort, not documented upstream
+                        'crystal' => 50000, // best-effort, not documented upstream
                     ],
                 ],
                 'vi_heavy_laser_1000' => [
@@ -1530,8 +1546,8 @@ return [
                         'scope' => 'any',
                     ],
                     'rewards' => [
-                        'metal' => 9600, // best-effort, not documented upstream
-                        'crystal' => 4800, // best-effort, not documented upstream
+                        'metal' => 1500000, // best-effort, not documented upstream
+                        'crystal' => 500000, // best-effort, not documented upstream
                     ],
                 ],
                 'vi_gauss_cannon_10' => [
@@ -1543,9 +1559,9 @@ return [
                         'scope' => 'any',
                     ],
                     'rewards' => [
-                        'metal' => 1200, // best-effort, not documented upstream
-                        'crystal' => 600, // best-effort, not documented upstream
-                        'deuterium' => 300, // best-effort, not documented upstream
+                        'metal' => 50000, // best-effort, not documented upstream
+                        'crystal' => 37500, // best-effort, not documented upstream
+                        'deuterium' => 5000, // best-effort, not documented upstream
                     ],
                 ],
                 'vi_gauss_cannon_100' => [
@@ -1557,9 +1573,9 @@ return [
                         'scope' => 'any',
                     ],
                     'rewards' => [
-                        'metal' => 4800, // best-effort, not documented upstream
-                        'crystal' => 2400, // best-effort, not documented upstream
-                        'deuterium' => 1200, // best-effort, not documented upstream
+                        'metal' => 500000, // best-effort, not documented upstream
+                        'crystal' => 375000, // best-effort, not documented upstream
+                        'deuterium' => 50000, // best-effort, not documented upstream
                     ],
                 ],
                 'vi_gauss_cannon_1000' => [
@@ -1571,9 +1587,9 @@ return [
                         'scope' => 'any',
                     ],
                     'rewards' => [
-                        'metal' => 14400, // best-effort, not documented upstream
-                        'crystal' => 7200, // best-effort, not documented upstream
-                        'deuterium' => 3600, // best-effort, not documented upstream
+                        'metal' => 5000000, // best-effort, not documented upstream
+                        'crystal' => 3750000, // best-effort, not documented upstream
+                        'deuterium' => 500000, // best-effort, not documented upstream
                     ],
                 ],
                 'vi_ion_cannon_10' => [
@@ -1585,9 +1601,8 @@ return [
                         'scope' => 'any',
                     ],
                     'rewards' => [
-                        'metal' => 1000, // best-effort, not documented upstream
-                        'crystal' => 500, // best-effort, not documented upstream
-                        'deuterium' => 250, // best-effort, not documented upstream
+                        'metal' => 5000, // best-effort, not documented upstream
+                        'crystal' => 15000, // best-effort, not documented upstream
                     ],
                 ],
                 'vi_ion_cannon_100' => [
@@ -1599,9 +1614,8 @@ return [
                         'scope' => 'any',
                     ],
                     'rewards' => [
-                        'metal' => 4000, // best-effort, not documented upstream
-                        'crystal' => 2000, // best-effort, not documented upstream
-                        'deuterium' => 1000, // best-effort, not documented upstream
+                        'metal' => 50000, // best-effort, not documented upstream
+                        'crystal' => 150000, // best-effort, not documented upstream
                     ],
                 ],
                 'vi_ion_cannon_1000' => [
@@ -1613,9 +1627,8 @@ return [
                         'scope' => 'any',
                     ],
                     'rewards' => [
-                        'metal' => 12000, // best-effort, not documented upstream
-                        'crystal' => 6000, // best-effort, not documented upstream
-                        'deuterium' => 3000, // best-effort, not documented upstream
+                        'metal' => 500000, // best-effort, not documented upstream
+                        'crystal' => 1500000, // best-effort, not documented upstream
                     ],
                 ],
                 'vi_plasma_turret_10' => [
@@ -1627,9 +1640,9 @@ return [
                         'scope' => 'any',
                     ],
                     'rewards' => [
-                        'metal' => 1500, // best-effort, not documented upstream
-                        'crystal' => 800, // best-effort, not documented upstream
-                        'deuterium' => 400, // best-effort, not documented upstream
+                        'metal' => 125000, // best-effort, not documented upstream
+                        'crystal' => 125000, // best-effort, not documented upstream
+                        'deuterium' => 75000, // best-effort, not documented upstream
                     ],
                 ],
                 'vi_plasma_turret_100' => [
@@ -1641,9 +1654,9 @@ return [
                         'scope' => 'any',
                     ],
                     'rewards' => [
-                        'metal' => 6000, // best-effort, not documented upstream
-                        'crystal' => 3200, // best-effort, not documented upstream
-                        'deuterium' => 1600, // best-effort, not documented upstream
+                        'metal' => 1250000, // best-effort, not documented upstream
+                        'crystal' => 1250000, // best-effort, not documented upstream
+                        'deuterium' => 750000, // best-effort, not documented upstream
                     ],
                 ],
                 'vi_plasma_turret_1000' => [
@@ -1655,9 +1668,9 @@ return [
                         'scope' => 'any',
                     ],
                     'rewards' => [
-                        'metal' => 18000, // best-effort, not documented upstream
-                        'crystal' => 9600, // best-effort, not documented upstream
-                        'deuterium' => 4800, // best-effort, not documented upstream
+                        'metal' => 12500000, // best-effort, not documented upstream
+                        'crystal' => 12500000, // best-effort, not documented upstream
+                        'deuterium' => 7500000, // best-effort, not documented upstream
                     ],
                 ],
                 'vi_small_shield_dome_10' => [
@@ -1669,8 +1682,8 @@ return [
                         'scope' => 'any',
                     ],
                     'rewards' => [
-                        'metal' => 800, // best-effort, not documented upstream
-                        'crystal' => 800, // best-effort, not documented upstream
+                        'metal' => 25000, // best-effort, not documented upstream
+                        'crystal' => 25000, // best-effort, not documented upstream
                     ],
                 ],
                 'vi_small_shield_dome_100' => [
@@ -1682,8 +1695,8 @@ return [
                         'scope' => 'any',
                     ],
                     'rewards' => [
-                        'metal' => 3200, // best-effort, not documented upstream
-                        'crystal' => 3200, // best-effort, not documented upstream
+                        'metal' => 250000, // best-effort, not documented upstream
+                        'crystal' => 250000, // best-effort, not documented upstream
                     ],
                 ],
                 'vi_small_shield_dome_1000' => [
@@ -1695,8 +1708,8 @@ return [
                         'scope' => 'any',
                     ],
                     'rewards' => [
-                        'metal' => 9600, // best-effort, not documented upstream
-                        'crystal' => 9600, // best-effort, not documented upstream
+                        'metal' => 2500000, // best-effort, not documented upstream
+                        'crystal' => 2500000, // best-effort, not documented upstream
                     ],
                 ],
                 'vi_large_shield_dome_10' => [
@@ -1708,9 +1721,8 @@ return [
                         'scope' => 'any',
                     ],
                     'rewards' => [
-                        'metal' => 1500, // best-effort, not documented upstream
-                        'crystal' => 1500, // best-effort, not documented upstream
-                        'deuterium' => 500, // best-effort, not documented upstream
+                        'metal' => 125000, // best-effort, not documented upstream
+                        'crystal' => 125000, // best-effort, not documented upstream
                     ],
                 ],
                 'vi_large_shield_dome_100' => [
@@ -1722,9 +1734,8 @@ return [
                         'scope' => 'any',
                     ],
                     'rewards' => [
-                        'metal' => 6000, // best-effort, not documented upstream
-                        'crystal' => 6000, // best-effort, not documented upstream
-                        'deuterium' => 2000, // best-effort, not documented upstream
+                        'metal' => 1250000, // best-effort, not documented upstream
+                        'crystal' => 1250000, // best-effort, not documented upstream
                     ],
                 ],
                 'vi_large_shield_dome_1000' => [
@@ -1736,9 +1747,8 @@ return [
                         'scope' => 'any',
                     ],
                     'rewards' => [
-                        'metal' => 18000, // best-effort, not documented upstream
-                        'crystal' => 18000, // best-effort, not documented upstream
-                        'deuterium' => 6000, // best-effort, not documented upstream
+                        'metal' => 12500000, // best-effort, not documented upstream
+                        'crystal' => 12500000, // best-effort, not documented upstream
                     ],
                 ],
                 'vi_anti_ballistic_missile_10' => [
@@ -1750,9 +1760,8 @@ return [
                         'scope' => 'any',
                     ],
                     'rewards' => [
-                        'metal' => 2000, // best-effort, not documented upstream
-                        'crystal' => 800, // best-effort, not documented upstream
-                        'deuterium' => 400, // best-effort, not documented upstream
+                        'metal' => 20000, // best-effort, not documented upstream
+                        'crystal' => 5000, // best-effort, not documented upstream
                     ],
                 ],
                 'vi_anti_ballistic_missile_100' => [
@@ -1764,9 +1773,8 @@ return [
                         'scope' => 'any',
                     ],
                     'rewards' => [
-                        'metal' => 8000, // best-effort, not documented upstream
-                        'crystal' => 3200, // best-effort, not documented upstream
-                        'deuterium' => 1600, // best-effort, not documented upstream
+                        'metal' => 200000, // best-effort, not documented upstream
+                        'crystal' => 50000, // best-effort, not documented upstream
                     ],
                 ],
                 'vi_anti_ballistic_missile_1000' => [
@@ -1778,9 +1786,8 @@ return [
                         'scope' => 'any',
                     ],
                     'rewards' => [
-                        'metal' => 24000, // best-effort, not documented upstream
-                        'crystal' => 9600, // best-effort, not documented upstream
-                        'deuterium' => 4800, // best-effort, not documented upstream
+                        'metal' => 2000000, // best-effort, not documented upstream
+                        'crystal' => 500000, // best-effort, not documented upstream
                     ],
                 ],
                 'vi_interplanetary_missile_10' => [
@@ -1792,9 +1799,9 @@ return [
                         'scope' => 'any',
                     ],
                     'rewards' => [
-                        'metal' => 2500, // best-effort, not documented upstream
-                        'crystal' => 1000, // best-effort, not documented upstream
-                        'deuterium' => 500, // best-effort, not documented upstream
+                        'metal' => 31250, // best-effort, not documented upstream
+                        'crystal' => 6250, // best-effort, not documented upstream
+                        'deuterium' => 25000, // best-effort, not documented upstream
                     ],
                 ],
                 'vi_interplanetary_missile_100' => [
@@ -1806,9 +1813,9 @@ return [
                         'scope' => 'any',
                     ],
                     'rewards' => [
-                        'metal' => 10000, // best-effort, not documented upstream
-                        'crystal' => 4000, // best-effort, not documented upstream
-                        'deuterium' => 2000, // best-effort, not documented upstream
+                        'metal' => 312500, // best-effort, not documented upstream
+                        'crystal' => 62500, // best-effort, not documented upstream
+                        'deuterium' => 250000, // best-effort, not documented upstream
                     ],
                 ],
                 'vi_interplanetary_missile_1000' => [
@@ -1820,9 +1827,9 @@ return [
                         'scope' => 'any',
                     ],
                     'rewards' => [
-                        'metal' => 30000, // best-effort, not documented upstream
-                        'crystal' => 12000, // best-effort, not documented upstream
-                        'deuterium' => 6000, // best-effort, not documented upstream
+                        'metal' => 3125000, // best-effort, not documented upstream
+                        'crystal' => 625000, // best-effort, not documented upstream
+                        'deuterium' => 2500000, // best-effort, not documented upstream
                     ],
                 ],
             ],
