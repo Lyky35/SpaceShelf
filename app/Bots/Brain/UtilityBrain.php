@@ -821,8 +821,9 @@ final class UtilityBrain implements BotBrain
 
     /**
      * Queue units on one planet: colony ships when there are free slots, solar
-     * satellites while power-starved, and a small standing fleet for
-     * personality-driven military upkeep.
+     * satellites while power-starved, class-locked hulls ahead of the cargo
+     * banks and the standing fleet draw, then the personality-driven military
+     * upkeep fleet.
      */
     private function buildUnits(BrainSnapshot $snapshot, PlanetService $planet, Personality $personality): int
     {
@@ -845,6 +846,39 @@ final class UtilityBrain implements BotBrain
             $planet->getObjectLevel('robot_factory') >= 4
         ) {
             $actions += $this->queueUnits($planet, 'solar_satellite', 1, withReserve: false);
+        }
+
+        // Class ships: Reapers (Generals) and Pathfinders (Discoverers) are
+        // class-locked hulls in the engine, so only the matching bot can
+        // build them. They queue before the cargo banks and the standing
+        // fleet draw — queued orders charge at queue time, so the class pack
+        // gets paid for first and the banks only claim what is left. The
+        // expedition loop waits on Pathfinders: one rides along to double the
+        // Dark Matter finds, and they are the only hulls that can harvest the
+        // position-16 expedition debris, while the war policy raids with the
+        // strongest hulls the class offers. Each hull checks its own
+        // requirement set (the engine gates both by character class anyway).
+        if ((int) $planet->getPlanetId() === $this->homePlanetId($snapshot)) {
+            $characterClassService = app(CharacterClassService::class);
+            $user = $player->getUser();
+
+            if (
+                $characterClassService->isGeneral($user) &&
+                $planet->getShipUnits()->getAmountByMachineName('reaper') <
+                (int) config('bots.classships.reaper_stock_target', 2) &&
+                ObjectService::objectRequirementsMet('reaper', $planet)
+            ) {
+                $actions += $this->queueUnits($planet, 'reaper', 1, withReserve: true);
+            }
+
+            if (
+                $characterClassService->isDiscoverer($user) &&
+                $planet->getShipUnits()->getAmountByMachineName('pathfinder') <
+                (int) config('bots.classships.pathfinder_stock_target', 3) &&
+                ObjectService::objectRequirementsMet('pathfinder', $planet)
+            ) {
+                $actions += $this->queueUnits($planet, 'pathfinder', 1, withReserve: true);
+            }
         }
 
         // Standing transport bank: players keep cargo on standby whether or
@@ -952,36 +986,6 @@ final class UtilityBrain implements BotBrain
             random_int(1, 100) <= (int) round((float) config('bots.war.spy.probe_build_chance', 1.0) * 100)
         ) {
             $actions += $this->queueUnits($planet, 'espionage_probe', 1, withReserve: true);
-        }
-
-        // Class ships: Reapers (Generals) and Pathfinders (Discoverers) are
-        // class-locked hulls in the engine, so only the matching bot can
-        // build them. Keep a small pack at the home planet: the war policy
-        // raids with the strongest hulls the class offers, and the
-        // expedition policy salvages and doubles its Dark Matter income
-        // with Pathfinders.
-        if (
-            (int) $planet->getPlanetId() === $this->homePlanetId($snapshot) &&
-            $planet->getObjectLevel('shipyard') >= 6
-        ) {
-            $characterClassService = app(CharacterClassService::class);
-            $user = $player->getUser();
-
-            if (
-                $characterClassService->isGeneral($user) &&
-                $planet->getShipUnits()->getAmountByMachineName('reaper') <
-                (int) config('bots.classships.reaper_stock_target', 2)
-            ) {
-                $actions += $this->queueUnits($planet, 'reaper', 1, withReserve: true);
-            }
-
-            if (
-                $characterClassService->isDiscoverer($user) &&
-                $planet->getShipUnits()->getAmountByMachineName('pathfinder') <
-                (int) config('bots.classships.pathfinder_stock_target', 3)
-            ) {
-                $actions += $this->queueUnits($planet, 'pathfinder', 1, withReserve: true);
-            }
         }
 
         return $actions;
