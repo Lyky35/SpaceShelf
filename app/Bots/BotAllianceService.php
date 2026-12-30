@@ -38,6 +38,11 @@ use OGame\Services\DiplomacyService;
  * Alliances are led by their highest-scoring member, with a themed identity
  * (see AllianceNameGenerator) and a three-rank ladder that members are
  * sorted into by combined general + military score thirds.
+ *
+ * The same scheduler cycle also runs the inactive-member sweep: every
+ * bot-founded alliance removes members that went quiet — bots on a
+ * population hiatus and humans past the inactivity window — so alliances
+ * do not carry dead weight (see runInactiveMemberSweep()).
  */
 class BotAllianceService
 {
@@ -807,5 +812,145 @@ class BotAllianceService
                 'error' => $e->getMessage(),
             ]);
         }
+    }
+
+    /**
+     * Inactive-member sweep (fork-original, best-effort — NOT documented
+     * upstream): remove members that went quiet from every bot-founded
+     * alliance so alliances do not carry dead weight. Bots on a population
+     * hiatus (the inactive_since flag — bots keep no login clock) and humans
+     * past the configured window without any recorded activity (users.time;
+     * an unset clock counts as never active) are kicked by their founder.
+     * Humans in vacation mode are never swept. The founder anchors the
+     * alliance and is never removed; a founderless (dangling) alliance has
+     * no kicking authority and is skipped. Runs once per bot diplomacy cycle
+     * (spaceshelf:bot:diplomacy), not per bot.
+     *
+     * @return array{removed: int} Members removed this pass
+     */
+    public function runInactiveMemberSweep(): array
+    {
+        $result = ['removed' => 0];
+
+        if (!config('bots.alliance.enabled', true)
+            || !config('bots.alliance.inactive_sweep.enabled', true)) {
+            return $result;
+        }
+
+        $playerDays = max(1, (int) config('bots.alliance.inactive_sweep.player_days', 7));
+        $playerCutoff = now()->getTimestamp() - $playerDays * 86400;
+
+        $botUserIds = $this->botRegistry->botUserIds();
+        if ($botUserIds === []) {
+            return $result;
+        }
+
+        $alliances = Alliance::query()
+            ->whereIn('founder_user_id', $botUserIds)
+            ->get();
+
+        foreach ($alliances as $alliance) {
+            try {
+                $result['removed'] += $this->sweepAlliance($alliance, $playerCutoff);
+            } catch (Exception $e) {
+                Log::error('Bot alliance inactive sweep failed', [
+                    'alliance_id' => $alliance->id,
+                    'error' => $e->getMessage(),
+                ]);
+            }
+        }
+
+        return $result;
+    }
+
+    /**
+     * Kick the inactive members of one alliance through its founder. The
+     * founder itself is skipped (it anchors the alliance and kickMember
+     * refuses it anyway); a memberless alliance is a no-op.
+     *
+     * @param int $playerCutoff Unix timestamp; humans at or below it are inactive
+     * @return int Members removed
+     */
+    private function sweepAlliance(Alliance $alliance, int $playerCutoff): int
+    {
+        $members = AllianceMember::query()
+            ->where('alliance_id', $alliance->id)
+            ->get();
+
+        if ($members->isEmpty()) {
+            return 0;
+        }
+
+        $founderId = (int) $alliance->founder_user_id;
+
+        // kickMember needs the founder's membership for its permission check
+        // (the founder implicitly carries every permission). A dangling
+        // founder leaves no kicking authority in a bot alliance — no rank
+        // carries kick_user — so the alliance is skipped until that closes.
+        $founderIsMember = $members->contains(
+            static fn (AllianceMember $member): bool => (int) $member->user_id === $founderId
+        );
+
+        if (!$founderIsMember) {
+            return 0;
+        }
+
+        $removed = 0;
+
+        foreach ($members as $member) {
+            $memberId = (int) $member->user_id;
+
+            if ($memberId === $founderId || !$this->isMemberInactive($memberId, $playerCutoff)) {
+                continue;
+            }
+
+            try {
+                $this->allianceService->kickMember($alliance->id, $memberId, $founderId);
+                $removed++;
+
+                Log::info(sprintf('Bot alliance %d removed inactive member %d.', $alliance->id, $memberId));
+            } catch (Exception $e) {
+                Log::error('Bot alliance inactive kick failed', [
+                    'alliance_id' => $alliance->id,
+                    'member_user_id' => $memberId,
+                    'error' => $e->getMessage(),
+                ]);
+            }
+        }
+
+        return $removed;
+    }
+
+    /**
+     * Whether a member is inactive: bots on a population hiatus (the
+     * inactive_since flag — bots keep no login clock, their user.time is
+     * never refreshed), humans past the cutoff without any recorded
+     * activity (users.time; an unset clock counts as never active). Humans
+     * in vacation mode are never inactive — vacation pauses the account,
+     * it is not silence (mirrors PlayerService::isVacationMode()).
+     *
+     * @param int $playerCutoff Unix timestamp; humans at or below it are inactive
+     */
+    private function isMemberInactive(int $userId, int $playerCutoff): bool
+    {
+        $bot = Bot::query()->where('user_id', $userId)->first(['inactive_since']);
+
+        if ($bot !== null) {
+            return $bot->inactive_since !== null;
+        }
+
+        $user = User::where('id', $userId)->first(['time', 'vacation_mode']);
+
+        if ($user === null) {
+            // The user_id foreign key cascades, so this is unreachable in
+            // practice; treat a vanished account as inactive regardless.
+            return true;
+        }
+
+        if ($user->vacation_mode) {
+            return false;
+        }
+
+        return (int) $user->time <= $playerCutoff;
     }
 }

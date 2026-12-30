@@ -215,6 +215,15 @@ shared-enemy check.
   top-score member first (or disband if it's alone) — prevents dangling
   `founder_user_id`.
 
+**Inactive-member sweep** (fork-original addition, 2026-12-30): every bot
+diplomacy cycle, each bot-founded alliance kicks members that went quiet —
+bots on a population hiatus (`bots.inactive_since`) and humans past
+`inactive_sweep.player_days` (7) without recorded activity (`users.time`; an
+unset clock counts as never active). Humans in vacation mode are never
+swept. The founder anchors and is never removed; a dangling founder leaves
+no kicking authority and the alliance is skipped. Kicked members can rejoin
+through the normal invite/apply paths.
+
 ## 9. Ally protection & cooperation (uses existing ACS machinery)
 
 - **Block attacking allies** (vanilla-consistent; currently missing): add an

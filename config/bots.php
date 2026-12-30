@@ -704,6 +704,21 @@ return [
         'leave_roll_days' => 7,
         'leave_top_protected' => 6,
 
+        // Inactive-member sweep (fork-original, best-effort — NOT documented
+        // upstream): bot alliances remove members that went quiet so they do
+        // not carry dead weight — bots on a population hiatus (the
+        // inactive_since flag) and humans past `player_days` without any
+        // recorded activity (users.time; an unset clock counts as never
+        // active). Humans in vacation mode are never swept. Runs in the bot
+        // diplomacy pass; the founder anchors and is never removed.
+        'inactive_sweep' => [
+            'enabled' => true,
+
+            // Days without recorded activity after which a human member is
+            // removed; mirrors PlayerService::isInactive()'s 7-day rule.
+            'player_days' => 7,
+        ],
+
         // Word lists for the alliance name generator; names are built as
         // "Prefix Suffix" (e.g. "Void Nebula"). Keep the words short:
         // alliance names cap at 30 characters, and the rank family reuses
